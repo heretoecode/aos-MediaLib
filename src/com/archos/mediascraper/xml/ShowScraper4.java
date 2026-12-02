@@ -140,6 +140,27 @@ public class ShowScraper4 extends BaseScraper2 {
         TvShowSearchInfo searchInfo = (TvShowSearchInfo) info;
         // get configured language
         String language = Scraper.getLanguage(mContext);
+        // Supernova P6(d): a TMDB ID in the folder or file name wins; never guess past it.
+        int namedId = com.archos.mediascraper.preprocess.NameTmdbId.find(searchInfo.getFile());
+        if (namedId > 0) {
+            Bundle extra = new Bundle();
+            extra.putString(ShowUtils.EPNUM, String.valueOf(searchInfo.getEpisode()));
+            extra.putString(ShowUtils.SEASON, String.valueOf(searchInfo.getSeason()));
+            SearchResult named = new SearchResult();
+            named.setTvShow();
+            named.setOriginSearchEpisode(searchInfo.getEpisode());
+            named.setOriginSearchSeason(searchInfo.getSeason());
+            named.setId(namedId);
+            named.setLanguage(language);
+            named.setTitle(searchInfo.getShowName());
+            named.setScraper(this);
+            named.setFile(searchInfo.getFile());
+            named.setExtra(extra);
+            List<SearchResult> only = new ArrayList<>();
+            only.add(named);
+            log.info("getMatches2: TMDB id {} written in the name, used as the match", namedId);
+            return new ScrapeSearchResult(only, false, ScrapeStatus.OKAY, null);
+        }
         if (log.isDebugEnabled()) log.debug("getMatches2: tvshow search:{} s:{} e:{}, maxItems={}, language={}",
                 searchInfo.getShowName(), searchInfo.getSeason(), searchInfo.getEpisode(), maxItems, language);
 

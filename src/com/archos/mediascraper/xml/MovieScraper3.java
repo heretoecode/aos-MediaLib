@@ -134,6 +134,22 @@ public class MovieScraper3 extends BaseScraper2 {
         // get configured language
         String language = Scraper.getLanguage(mContext);
         if (language == null || language.contains("null")) language = Locale.getDefault().getLanguage();
+        // Supernova P6(d): a TMDB ID in the folder or file name wins; never guess past it.
+        int namedId = com.archos.mediascraper.preprocess.NameTmdbId.find(searchInfo.getFile());
+        if (namedId > 0) {
+            SearchResult named = new SearchResult();
+            named.setMovie();
+            named.setId(namedId);
+            named.setTitle(searchInfo.getName());
+            named.setYear(searchInfo.getYear());
+            named.setLanguage(language);
+            named.setScraper(this);
+            named.setFile(searchInfo.getFile());
+            List<SearchResult> only = new ArrayList<>();
+            only.add(named);
+            log.info("getMatches2: TMDB id {} written in the name, used as the match", namedId);
+            return new ScrapeSearchResult(only, true, ScrapeStatus.OKAY, null);
+        }
 
         // make sure we have a valid title.
         if (log.isDebugEnabled()) log.debug("movie search:{} year:{} language:{}", searchInfo.getName(), searchInfo.getYear(), language);
