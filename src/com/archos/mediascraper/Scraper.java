@@ -128,9 +128,16 @@ public class Scraper {
             return new ScrapeDetailResult(null, !info.isTvShow(), null, ScrapeStatus.NOT_FOUND, null);
         }
 
-        if (info.isTvShow())
-            return mShowScraper.searchWithTitleCollisionFallback(info);
-        return mMovieScraper.search(info);
+        // Supernova P54a (owner's diagnostics, 3 Dec 2026): one title's scrape failing must never close the app; the
+        // background scraper thread had no catch, so a NullPointerException here ended the process.
+        try {
+            if (info.isTvShow())
+                return mShowScraper.searchWithTitleCollisionFallback(info);
+            return mMovieScraper.search(info);
+        } catch (RuntimeException failed) {
+            log.error("getAutoDetails: scrape failed for {}", info.getFile(), failed);
+            return new ScrapeDetailResult(null, !info.isTvShow(), null, ScrapeStatus.ERROR, failed);
+        }
     }
 
     public static String getLanguage(Context context) {
