@@ -290,7 +290,6 @@ public class ShowScraper4 extends BaseScraper2 {
         return result;
     }
 
-    @Override
     /**
      * Supernova P54a (owner's report, 3 Dec 2026): a result with no original title (a show matched by the TMDB ID in
      * its name) crashed the background scraper and closed the app. Falls back to the title, then "". Pure.
@@ -302,6 +301,7 @@ public class ShowScraper4 extends BaseScraper2 {
         return title == null ? "" : title.toLowerCase();
     }
 
+    @Override
     protected ScrapeDetailResult getDetailsInternal(SearchResult result, Bundle options) {
         // result is the global tvShow
         boolean doRebuildShowTag = false;
