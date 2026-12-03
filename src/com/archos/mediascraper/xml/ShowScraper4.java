@@ -153,6 +153,8 @@ public class ShowScraper4 extends BaseScraper2 {
             named.setId(namedId);
             named.setLanguage(language);
             named.setTitle(searchInfo.getShowName());
+            // Supernova P54a: getDetailsInternal lowercases the original title; a match read from the name has one.
+            named.setOriginalTitle(searchInfo.getShowName() == null ? "" : searchInfo.getShowName());
             named.setScraper(this);
             named.setFile(searchInfo.getFile());
             named.setExtra(extra);
@@ -289,6 +291,17 @@ public class ShowScraper4 extends BaseScraper2 {
     }
 
     @Override
+    /**
+     * Supernova P54a (owner's report, 3 Dec 2026): a result with no original title (a show matched by the TMDB ID in
+     * its name) crashed the background scraper and closed the app. Falls back to the title, then "". Pure.
+     */
+    static String lowerOriginalTitle(SearchResult result) {
+        String title = result.getOriginalTitle();
+        if (title == null || title.isEmpty())
+            title = result.getTitle();
+        return title == null ? "" : title.toLowerCase();
+    }
+
     protected ScrapeDetailResult getDetailsInternal(SearchResult result, Bundle options) {
         // result is the global tvShow
         boolean doRebuildShowTag = false;
@@ -339,7 +352,7 @@ public class ShowScraper4 extends BaseScraper2 {
             if (episodeTitle != null && !episodeTitle.isEmpty()) {
                 if (log.isDebugEnabled()) log.debug("getDetailsInternal: SxxE00 detected, extracted title '{}', attempting season 0 remapping", episodeTitle);
                 String resultLanguage0 = TextUtils.isEmpty(result.getLanguage()) ? "en" : result.getLanguage();
-                String cleanShowName0 = ShowUtils.cleanUpName(result.getOriginalTitle().toLowerCase());
+                String cleanShowName0 = ShowUtils.cleanUpName(lowerOriginalTitle(result));
                 int matchedEpisode = -1;
 
                 // Try matching in the configured language first
@@ -379,7 +392,7 @@ public class ShowScraper4 extends BaseScraper2 {
         int keyEpisodeValue = (episode != -1) ? episode : requestedEpisode;
 
         //Build the Show and Episode keys.
-        String cleanShowName = ShowUtils.cleanUpName(result.getOriginalTitle().toLowerCase());
+        String cleanShowName = ShowUtils.cleanUpName(lowerOriginalTitle(result));
         String showKey = cleanShowName + "|" + showId + "|" + resultLanguage;
         String seasonKey =  cleanShowName + "|" + showId + "|" + keySeasonValue  + "|all|" + resultLanguage;
         String episodeKey = showId + "|" + keySeasonValue + "|" + keyEpisodeValue + "|" + resultLanguage;

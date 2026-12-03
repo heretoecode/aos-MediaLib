@@ -141,6 +141,7 @@ public class MovieScraper3 extends BaseScraper2 {
             named.setMovie();
             named.setId(namedId);
             named.setTitle(searchInfo.getName());
+            named.setOriginalTitle(searchInfo.getName() == null ? "" : searchInfo.getName());
             named.setYear(searchInfo.getYear());
             named.setLanguage(language);
             named.setScraper(this);
