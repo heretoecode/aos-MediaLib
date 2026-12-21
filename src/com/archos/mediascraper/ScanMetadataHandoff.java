@@ -73,12 +73,17 @@ public final class ScanMetadataHandoff
         return started;
     }
 
+    /** 0.159.4 (R271): read and written on a thread of its own; waiting for the settings file held the screen up. */
     private static void drain(Context context)
     {
-        if (prefs(context).getBoolean(PENDING, false))
-        {
-            AutoScrapeService.requestService(context);
-        }
+        Thread worker = new Thread(() -> {
+            if (prefs(context).getBoolean(PENDING, false))
+            {
+                AutoScrapeService.requestService(context);
+            }
+        }, "ScanMetadataHandoff");
+        worker.setPriority(Thread.MIN_PRIORITY);
+        worker.start();
     }
 
     /** Explicit Stop must not restart identification when the process next enters the foreground. */
