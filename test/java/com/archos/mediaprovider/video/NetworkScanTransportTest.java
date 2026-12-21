@@ -99,7 +99,17 @@ public class NetworkScanTransportTest
                  false);
     }
 
+    @Test public void userStopCancelsActualSilentListingWithoutSuccessfulHandoff() throws Exception
+    {
+        exercise(new MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE), true, true);
+    }
+
     private void exercise(MockResponse response, boolean expire) throws Exception
+    {
+        exercise(response, expire, false);
+    }
+
+    private void exercise(MockResponse response, boolean expire, boolean userStop) throws Exception
     {
         Context context = RuntimeEnvironment.getApplication();
         ArchosUtils.setGlobalContext(context);
@@ -150,7 +160,10 @@ public class NetworkScanTransportTest
             if (expire)
             {
                 assertEquals(1, AutoScrapeService.getNetworkScanCount());
-                deadlines.get(1).run(); // real production source-deadline callback, no wall-clock wait
+                if (userStop)
+                    NetworkScanLedger.cancelAll();
+                else
+                    deadlines.get(1).run(); // real production source-deadline callback, no wall-clock wait
             }
             worker.shutdown();
             assertTrue("Call cancellation must unblock the scan executor",

@@ -92,7 +92,7 @@ public class VideoStoreImportImpl
     private static volatile boolean mIsImportInterrupted = false;
     static boolean previewImportInterrupted()
     {
-        return mIsImportInterrupted;
+        return mIsImportInterrupted || Thread.currentThread().isInterrupted();
     }
 
     public VideoStoreImportImpl(Context context)
@@ -399,8 +399,8 @@ public class VideoStoreImportImpl
             Integer storageId = storageManager.getStorageId(path);
             if (storageId == null && log.isDebugEnabled())
             {
-                log.debug("getMountedStorageLocations: no resolved storage id for {}; preserving the " +
-                          "MediaStore/existing value",
+                log.debug("getMountedStorageLocations: no resolved storage id for {}; preserving the "
+                              + "MediaStore/existing value",
                           path);
             }
             locations.add(new StorageLocation(path, storageId, false));
@@ -436,7 +436,7 @@ public class VideoStoreImportImpl
 
         for (StorageLocation location : locations)
         {
-            if (mIsImportInterrupted)
+            if (previewImportInterrupted())
             {
                 snapshot.complete = false;
                 break;
@@ -457,7 +457,7 @@ public class VideoStoreImportImpl
         try
         {
             loadImportedIdentityPages(cr, location, storagePrefix, snapshot);
-            if (!snapshot.complete || mIsImportInterrupted)
+            if (!snapshot.complete || previewImportInterrupted())
                 return;
 
             String[] projection =
@@ -487,7 +487,7 @@ public class VideoStoreImportImpl
                                                   ReconciliationSnapshot snapshot)
     {
         long lastSeenId = -1;
-        while (!mIsImportInterrupted)
+        while (!previewImportInterrupted())
         {
             Cursor imported = null;
             int rowsRead = 0;
@@ -505,7 +505,7 @@ public class VideoStoreImportImpl
                 }
                 // Some providers have been observed to ignore QUERY_ARG_LIMIT. Enforce the
                 // boundary here as well so one CursorWindow never grows into an unbounded pass.
-                while (rowsRead < WINDOW_SIZE && imported.moveToNext() && !mIsImportInterrupted)
+                while (rowsRead < WINDOW_SIZE && imported.moveToNext() && !previewImportInterrupted())
                 {
                     rowsRead++;
                     ImportIdentity identity = readImportIdentity(imported);
@@ -523,7 +523,7 @@ public class VideoStoreImportImpl
                 if (imported != null)
                     imported.close();
             }
-            if (mIsImportInterrupted)
+            if (previewImportInterrupted())
             {
                 snapshot.complete = false;
                 return;
@@ -549,7 +549,7 @@ public class VideoStoreImportImpl
                                                     ReconciliationSnapshot snapshot)
     {
         long lastSeenId = -1;
-        while (!mIsImportInterrupted)
+        while (!previewImportInterrupted())
         {
             Cursor mediaStore = null;
             int rowsRead = 0;
@@ -566,7 +566,7 @@ public class VideoStoreImportImpl
                 }
                 // Keep the client-side cap because some MediaStore implementations ignore the
                 // requested limit even though the selection and ordering are honored.
-                while (rowsRead < WINDOW_SIZE && mediaStore.moveToNext() && !mIsImportInterrupted)
+                while (rowsRead < WINDOW_SIZE && mediaStore.moveToNext() && !previewImportInterrupted())
                 {
                     rowsRead++;
                     MediaStoreIdentity identity = readMediaStoreIdentity(mediaStore, location);
@@ -583,7 +583,7 @@ public class VideoStoreImportImpl
                 if (mediaStore != null)
                     mediaStore.close();
             }
-            if (mIsImportInterrupted)
+            if (previewImportInterrupted())
             {
                 snapshot.complete = false;
                 return;
@@ -634,7 +634,7 @@ public class VideoStoreImportImpl
                                                               Context context)
     {
         LocalReconciliationResult result = new LocalReconciliationResult();
-        if (cr == null || snapshot == null || !snapshot.complete || mIsImportInterrupted)
+        if (cr == null || snapshot == null || !snapshot.complete || previewImportInterrupted())
         {
             return result;
         }
@@ -651,7 +651,7 @@ public class VideoStoreImportImpl
     {
         for (MediaStoreIdentity destination : snapshot.mediaStoreById.values())
         {
-            if (mIsImportInterrupted)
+            if (previewImportInterrupted())
                 return;
             ImportIdentity source = snapshot.importedById.get(destination.id);
             if (source == null || TextUtils.equals(source.path, destination.path))
@@ -725,7 +725,7 @@ public class VideoStoreImportImpl
         Set<Long> remappedDestinationIds = new HashSet<>();
         for (Map.Entry<IdentityKey, List<ImportIdentity>> entry : oldBuckets.entrySet())
         {
-            if (mIsImportInterrupted)
+            if (previewImportInterrupted())
                 return;
             List<MediaStoreIdentity> destinations = newBuckets.get(entry.getKey());
             if (destinations == null)
@@ -772,7 +772,7 @@ public class VideoStoreImportImpl
                                                  LocalReconciliationResult result, Set<Long> remappedSourceIds,
                                                  Context context)
     {
-        if (mIsImportInterrupted)
+        if (previewImportInterrupted())
             return;
         if (SupernovaLibraryPolicy.retainsRecords(context))
         {
@@ -823,7 +823,7 @@ public class VideoStoreImportImpl
         {
             for (int i = 0; i < totalMissing; i += BATCH_SIZE)
             {
-                if (mIsImportInterrupted)
+                if (previewImportInterrupted())
                     break;
                 int end = Math.min(i + BATCH_SIZE, totalMissing);
                 List<ImportIdentity> candidates = missingList.subList(i, end);
@@ -860,6 +860,7 @@ public class VideoStoreImportImpl
                              remaining);
                 }
                 ImportState.VIDEO.setNumberOfFilesRemainingToDelete(remaining);
+                PreviewLocalImportTrace.source(path);
                 if (context instanceof VideoStoreImportService)
                 {
                     String path =
@@ -1116,7 +1117,7 @@ public class VideoStoreImportImpl
         try
         {
             int count = 0;
-            while (c.moveToNext() && count < WINDOW_SIZE && !mIsImportInterrupted)
+            while (c.moveToNext() && count < WINDOW_SIZE && !previewImportInterrupted())
             {
                 count++;
                 PreviewLocalImportTrace.checked();
@@ -1141,6 +1142,7 @@ public class VideoStoreImportImpl
                     //we silently ignore empty lines - it means content has been deleted while scanning
                     continue;
                 }
+                PreviewLocalImportTrace.source(path);
                 if (context instanceof VideoStoreImportService)
                 {
                     ((VideoStoreImportService)context).updateScanNotification(remaining, path);
@@ -1168,12 +1170,12 @@ public class VideoStoreImportImpl
                 catch (MediaRetrieverServiceClient.ServiceManagementException e)
                 {
                     PreviewLocalImportTrace.problem("handleScanCursor", e);
-                    if (mIsImportInterrupted)
+                    if (previewImportInterrupted())
                     {
                         // Expected: MediaRetrieverService was stopped by lifecycle onStop while
                         // import was still running. interruptImport() was called; we break here.
-                        log.warn("handleScanCursor: MediaRetrieverServiceClient.ServiceManagementException caught " +
-                                 "during teardown");
+                        log.warn("handleScanCursor: MediaRetrieverServiceClient.ServiceManagementException caught "
+                                 + "during teardown");
                     }
                     else
                     {
@@ -1337,7 +1339,8 @@ public class VideoStoreImportImpl
     /** executes metadata scan of files defined by Uri */
     public void doScan(Uri what)
     {
-        // TODO MARC only works with local storage does not work with FileEditor editor = FileEditorFactoryWithUpnp.getFileEditorForUrl(what, null);
+        // TODO MARC only works with local storage does not work with FileEditor editor =
+        // FileEditorFactoryWithUpnp.getFileEditorForUrl(what, null);
         // TODO MARC this makes fail the associate sub on remote storage
         mIsImportInterrupted = false;
         if (log.isDebugEnabled())
@@ -1380,7 +1383,7 @@ public class VideoStoreImportImpl
         Cursor c = null;
         int cursorCount = 0;
         long afterId = -1;
-        while (!mIsImportInterrupted)
+        while (!previewImportInterrupted())
         {
             try
             {
@@ -1631,7 +1634,8 @@ public class VideoStoreImportImpl
                                                                       "format",
                                                                       FileColumns.PARENT};
 
-    // Note: adb pushed files are not visible by on an onchange because _size=NULL to get the right size, cold boot or trigger a mediascan after adb push...
+    // Note: adb pushed files are not visible by on an onchange because _size=NULL to get the right size, cold boot or
+    // trigger a mediascan after adb push...
 
     private final static String[] FILES_PROJECTION_BP = new String[] {BaseColumns._ID,
                                                                       MediaColumnsDATA,
@@ -1683,14 +1687,14 @@ public class VideoStoreImportImpl
     /** Inserts unmatched MediaStore rows already collected by reconciliation. */
     private static int copySnapshotData(ContentResolver cr, ReconciliationSnapshot snapshot, String minId)
     {
-        if (cr == null || snapshot == null || !snapshot.complete || mIsImportInterrupted)
+        if (cr == null || snapshot == null || !snapshot.complete || previewImportInterrupted())
             return 0;
         long minimum = parseLong(minId, Long.MIN_VALUE);
         BulkInserter inserter = new BulkInserter(VideoStoreInternal.FILES_IMPORT, cr, 2000);
         int pending = 0;
         for (MediaStoreIdentity identity : snapshot.mediaStoreById.values())
         {
-            if (mIsImportInterrupted)
+            if (previewImportInterrupted())
                 break;
             if (identity.id <= minimum || snapshot.importedIds.contains(identity.id))
                 continue;
@@ -1739,7 +1743,8 @@ public class VideoStoreImportImpl
             }
         }
         try
-        { // for some reasons external_primary is not readable on some devices hinting READ_EXTERNAL_STORAGE permission missing
+        { // for some reasons external_primary is not readable on some devices hinting READ_EXTERNAL_STORAGE permission
+            // missing
             allFiles = CustomCursor.wrap(
                 cr.query(MediaStore.Files.getContentUri("external"), projection, where, whereArgs, BaseColumns._ID));
         }
@@ -1761,7 +1766,7 @@ public class VideoStoreImportImpl
                 Cursor c = cr.query(VideoStoreInternal.FILES_IMPORT, new String[] {"_id"}, null, null, null);
                 if (c != null)
                 {
-                    while (c.moveToNext() && !mIsImportInterrupted)
+                    while (c.moveToNext() && !previewImportInterrupted())
                         ids.add(c.getLong(0));
                     c.close();
                 }
@@ -1775,7 +1780,8 @@ public class VideoStoreImportImpl
                 int window = WINDOW_SIZE;
                 int index = 0;
                 int cursor_count = 0;
-                // break down the scan in batch of WINDOW_SIZE in order to avoid SQLiteBlobTooBigException: Row too big to fit into CursorWindow crash
+                // break down the scan in batch of WINDOW_SIZE in order to avoid SQLiteBlobTooBigException: Row too big
+                // to fit into CursorWindow crash
                 // note that the db is NOT being modified during import --> use an index
                 allFiles.close();
                 do
@@ -1837,7 +1843,7 @@ public class VideoStoreImportImpl
                     {
                         if (log.isDebugEnabled())
                             log.debug("copyData: new batch cursor has size {}", allFilesCount);
-                        while (allFiles.moveToNext() && !mIsImportInterrupted)
+                        while (allFiles.moveToNext() && !previewImportInterrupted())
                         {
                             cursor_count++;
                             if (log.isTraceEnabled())
@@ -1896,7 +1902,7 @@ public class VideoStoreImportImpl
                     index += window;
                     if (allFiles != null)
                         allFiles.close();
-                } while (window < numberOfRows && window > 0 && !mIsImportInterrupted);
+                } while (window < numberOfRows && window > 0 && !previewImportInterrupted());
             }
             else
                 allFiles.close();
@@ -1932,7 +1938,7 @@ public class VideoStoreImportImpl
         Cursor c = null;
         try
         {
-            while (!mIsImportInterrupted)
+            while (!previewImportInterrupted())
             {
                 try
                 {
@@ -1984,7 +1990,7 @@ public class VideoStoreImportImpl
         Cursor c = null;
         try
         {
-            while (!mIsImportInterrupted)
+            while (!previewImportInterrupted())
             {
                 try
                 {
@@ -2154,7 +2160,7 @@ public class VideoStoreImportImpl
         int purged = 0;
         try
         {
-            while (!mIsImportInterrupted)
+            while (!previewImportInterrupted())
             {
                 List<Long> ids = queryIds(cr, selection, args);
                 if (ids.isEmpty())
@@ -2170,6 +2176,7 @@ public class VideoStoreImportImpl
                 purged += deleted;
                 remaining -= deleted;
                 ImportState.VIDEO.setNumberOfFilesRemainingToDelete(remaining);
+                PreviewLocalImportTrace.source(path);
                 if (context instanceof VideoStoreImportService)
                 {
                     ((VideoStoreImportService)context).updateDeleteNotification(remaining, storagePath);
@@ -2271,7 +2278,7 @@ public class VideoStoreImportImpl
     private static int deleteMatchingInBatches(ContentResolver cr, String selection, String[] args)
     {
         int total = 0;
-        while (!mIsImportInterrupted)
+        while (!previewImportInterrupted())
         {
             List<Long> ids = queryIds(cr, selection, args);
             if (ids.isEmpty())
@@ -2582,7 +2589,8 @@ public class VideoStoreImportImpl
             {
                 if (log.isDebugEnabled())
                     log.debug("checkDatabaseForUnmountedVolumes: checking volume {}", volumePath);
-                // If this volume is not in mounted list and not already in unmounted list, check if it's really unmounted
+                // If this volume is not in mounted list and not already in unmounted list, check if it's really
+                // unmounted
                 if (!mountedVolumePaths.contains(volumePath) && !unmountedVolumePaths.contains(volumePath))
                 {
                     // Check if volume is in ExtStorageManager's current mounted list
@@ -2600,8 +2608,8 @@ public class VideoStoreImportImpl
                 else
                 {
                     if (log.isDebugEnabled())
-                        log.debug("checkDatabaseForUnmountedVolumes: volume {} is in mounted list or already in " +
-                                  "unmounted list",
+                        log.debug("checkDatabaseForUnmountedVolumes: volume {} is in mounted list or already in "
+                                      + "unmounted list",
                                   volumePath);
                 }
             }
@@ -2682,7 +2690,7 @@ public class VideoStoreImportImpl
             StringBuilder toHide = new StringBuilder();
             StringBuilder toUnhide = new StringBuilder();
 
-            while (c.moveToNext() && !mIsImportInterrupted)
+            while (c.moveToNext() && !previewImportInterrupted())
             {
                 long id = c.getLong(0);
                 String filePath = c.getString(1);
@@ -2805,7 +2813,7 @@ public class VideoStoreImportImpl
         String[] projection = projectionHasStorageId ? REMOTE_LIST_PROJECTION_BP : REMOTE_LIST_PROJECTION_AP;
         try
         {
-            while (!mIsImportInterrupted)
+            while (!previewImportInterrupted())
             {
                 try
                 {
@@ -2833,7 +2841,7 @@ public class VideoStoreImportImpl
                     if (c != null)
                     {
                         int storageIdx = projectionHasStorageId ? c.getColumnIndex("storage_id") : -1;
-                        while (c.moveToNext() && count < WINDOW_SIZE && !mIsImportInterrupted)
+                        while (c.moveToNext() && count < WINDOW_SIZE && !previewImportInterrupted())
                         {
                             count++;
                             sb.append(prefix).append(c.getString(0));

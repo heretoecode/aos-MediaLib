@@ -5,7 +5,7 @@ import android.content.Intent;
 import android.os.SystemClock;
 import java.util.UUID;
 
-/** Worker-local, bounded telemetry; never changes import decisions or records media paths. */
+/** Worker-local, bounded telemetry; never changes import decisions or records individual media locations. */
 public final class PreviewLocalImportTrace
 {
     private static final ThreadLocal<PreviewLocalImportTrace> CURRENT = new ThreadLocal<>();
@@ -18,6 +18,7 @@ public final class PreviewLocalImportTrace
     private final long started = SystemClock.elapsedRealtime();
     private long checked, added, updated, lastProgress;
     private boolean partial, countsKnown;
+    private String sourceLocation = "";
     private PreviewLocalImportTrace(Context context, boolean full)
     {
         this.context = context;
@@ -70,6 +71,25 @@ public final class PreviewLocalImportTrace
             }
         }
     }
+    public static void source(String path)
+    {
+        PreviewLocalImportTrace trace = CURRENT.get();
+        if (trace != null && path != null)
+        {
+            android.net.Uri uri = android.net.Uri.parse(path);
+            java.util.List<String> parts = uri.getPathSegments();
+            trace.sourceLocation = "";
+            if (parts.size() >= 2 && "storage".equals(parts.get(0)))
+            {
+                trace.sourceLocation = "/storage/" + parts.get(1);
+                if ("emulated".equals(parts.get(1)) && parts.size() >= 3)
+                    trace.sourceLocation += "/" + parts.get(2);
+            }
+            else if (parts.size() >= 3 && "mnt".equals(parts.get(0)) && "media_rw".equals(parts.get(1)))
+                trace.sourceLocation = "/storage/" + parts.get(2);
+        }
+    }
+
     public static void checked()
     {
         PreviewLocalImportTrace t = CURRENT.get();
@@ -143,6 +163,8 @@ public final class PreviewLocalImportTrace
                                        .putExtra("mode", mode)
                                        .putExtra("trigger", trigger)
                                        .putExtra("checked", checked)
+                                       .putExtra("total", "complete".equals(phase) ? checked : -1L)
+                                       .putExtra("source_location", sourceLocation)
                                        .putExtra("added", added)
                                        .putExtra("updated", updated)
                                        .putExtra("counts_known", countsKnown)

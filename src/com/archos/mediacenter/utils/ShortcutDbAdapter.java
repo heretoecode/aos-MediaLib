@@ -24,14 +24,14 @@ import android.database.sqlite.SQLiteOpenHelper;
 import android.net.Uri;
 import android.util.Log;
 
-
 import com.archos.filecorelibrary.FileUtils;
 
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
 
-public enum ShortcutDbAdapter {
+public enum ShortcutDbAdapter
+{
 
     VIDEO(ShortcutDbAdapter.DATABASE_VIDEO_TABLE, ShortcutDbAdapter.DATABASE_CREATE_VIDEO5);
 
@@ -43,9 +43,9 @@ public enum ShortcutDbAdapter {
 
     public static final String KEY_PATH = "path";
     public static final String KEY_IPPATH = "ippath";
-    public static final String KEY_FRIENDLY_URI= "friendly_url";
+    public static final String KEY_FRIENDLY_URI = "friendly_url";
     // indicates if a folder needs to be rescanned automatically
-    public static final String KEY_RESCAN= "rescan";
+    public static final String KEY_RESCAN = "rescan";
 
     public static final String KEY_NAME = "name";
     public static final String KEY_ROWID = "_id";
@@ -54,19 +54,19 @@ public enum ShortcutDbAdapter {
     private static final String DATABASE_VIDEO_TABLE = "shortcuts_table_video";
 
     private static final String DATABASE_CREATE_VIDEO =
-        "create table shortcuts_table_video (_id integer primary key autoincrement, " + KEY_PATH + " text not null, " +  KEY_NAME + " text not null, " + KEY_IPPATH + " text" + ", "+KEY_FRIENDLY_URI+" text);";
+            "create table shortcuts_table_video (_id integer primary key autoincrement, " +
+        KEY_PATH + " text not null, " + KEY_NAME + " text not null, " + KEY_IPPATH + " text"
+        + ", " + KEY_FRIENDLY_URI + " text);";
 
     private static final String DATABASE_CREATE_VIDEO5 =
-            "create table shortcuts_table_video (_id integer primary key autoincrement, "
-                    + KEY_PATH + " text not null, "
-                    + KEY_NAME + " text not null, "
-                    + KEY_IPPATH + " text" + ", "
-                    + KEY_FRIENDLY_URI + " text" + ", "
-                    + KEY_RESCAN + " INTEGER DEFAULT (1)" +
-                    ");";
+            "create table shortcuts_table_video (_id integer primary key autoincrement, " +
+        KEY_PATH + " text not null, " + KEY_NAME + " text not null, " + KEY_IPPATH + " text"
+        + ", " + KEY_FRIENDLY_URI + " text"
+        + ", " + KEY_RESCAN + " INTEGER DEFAULT (1)"
+        + ");";
 
-
-    private static final String[] SHORTCUT_COLS = { KEY_ROWID, KEY_PATH, KEY_IPPATH, KEY_NAME, KEY_FRIENDLY_URI, KEY_RESCAN };
+    private static final String[] SHORTCUT_COLS = {KEY_ROWID, KEY_PATH,         KEY_IPPATH,
+                                                   KEY_NAME,  KEY_FRIENDLY_URI, KEY_RESCAN};
 
     private DatabaseHelper mDbHelper;
     // The path is the only info the other classes need to know.
@@ -74,43 +74,41 @@ public enum ShortcutDbAdapter {
     private SQLiteDatabase mDb;
     private final String mDatabaseTable;
 
-    public boolean isDbOpen() {
+    public boolean isDbOpen()
+    {
         return mDb != null && mDb.isOpen();
     }
 
-    public boolean isHimselfOrAncestorShortcut(Context context, String path) {
+    public boolean isHimselfOrAncestorShortcut(Context context, String path)
+    {
         open(context);
         Uri uri = Uri.parse(path);
-        List<String> uriToCheck = new ArrayList<>();// every ancestors
+        List<String> uriToCheck = new ArrayList<>(); // every ancestors
         String where = KEY_PATH + " in (";
-        while (uri != null && (uri.getHost() != null && !uri.getHost().isEmpty()
-                || uri.getPath() != null && !uri.getPath().isEmpty())) { // while we have something like scheme://host/path or scheme://host or scheme://path
+        while (uri != null &&
+               (uri.getHost() != null && !uri.getHost().isEmpty() || uri.getPath() != null && !uri.getPath().isEmpty()))
+        { // while we have something like scheme://host/path or scheme://host or scheme://path
             String uriString = uri.toString();
             uriToCheck.add(uriString);
-            if(uriString.endsWith("/")) //also removing last "/"
+            if (uriString.endsWith("/")) //also removing last "/"
                 uriToCheck.add(uriString.substring(0, uriString.length() - 1));
             uri = FileUtils.getParentUrl(uri);
-
         }
-        if (!uriToCheck.isEmpty()) { //building where string : " path in {?, ?, ?}
+        if (!uriToCheck.isEmpty())
+        { //building where string : " path in {?, ?, ?}
             boolean isFirst = true;
-            for (String stringUri : uriToCheck) {
+            for (String stringUri : uriToCheck)
+            {
                 if (!isFirst)
                     where += ", ";
                 where += "?";
                 isFirst = false;
-
             }
             where += ")";
-            Cursor c = mDb.query(mDatabaseTable,
-                    SHORTCUT_COLS,
-                    where,
-                    uriToCheck.toArray(new String[0]),
-                    null,
-                    null,
-                    null);
+            Cursor c =
+                mDb.query(mDatabaseTable, SHORTCUT_COLS, where, uriToCheck.toArray(new String[0]), null, null, null);
             c.moveToFirst();
-            boolean ret = c.getCount()>0;
+            boolean ret = c.getCount() > 0;
             c.close();
             close();
             return ret;
@@ -119,85 +117,99 @@ public enum ShortcutDbAdapter {
         return false;
     }
 
-
-    public static class Shortcut implements Serializable{
+    public static class Shortcut implements Serializable
+    {
         private final String mName;
         private final String mUri;
         private final String mFriendlyUri;
         private Long mId;
         private boolean mRescan;
 
-        public String getUri() {
+        public String getUri()
+        {
             return mUri;
         }
-        public String getName() {
+        public String getName()
+        {
             return mName;
         }
-        public boolean getRescan() {
+        public boolean getRescan()
+        {
             return mRescan;
         }
 
-        public Long getID() {
+        public Long getID()
+        {
             return mId;
         }
-        public void setID(Long id) {
+        public void setID(Long id)
+        {
             mId = id;
         }
-        public String getFriendlyUri() {
+        public String getFriendlyUri()
+        {
             return mFriendlyUri;
         }
-        public Shortcut(String name, String uri, String friendlyUri){
+        public Shortcut(String name, String uri, String friendlyUri)
+        {
             mName = name;
             mUri = uri;
             mId = Long.valueOf(-1);
             mRescan = true;
-            if(friendlyUri!=null&&!friendlyUri.isEmpty())
+            if (friendlyUri != null && !friendlyUri.isEmpty())
                 mFriendlyUri = friendlyUri;
             else
                 mFriendlyUri = mUri;
         }
-        public Shortcut(String name, String uri){
+        public Shortcut(String name, String uri)
+        {
             this(name, uri, uri);
         }
 
-        @Override
-        public boolean equals(Object o) {
-            if (this == o) return true;
-            if (o == null || getClass() != o.getClass()) return false;
+        @Override public boolean equals(Object o)
+        {
+            if (this == o)
+                return true;
+            if (o == null || getClass() != o.getClass())
+                return false;
 
-            Shortcut shortcut = (Shortcut) o;
+            Shortcut shortcut = (Shortcut)o;
 
             return !(mUri != null ? !mUri.equals(shortcut.mUri) : shortcut.mUri != null);
-
         }
 
-        @Override
-        public int hashCode() {
+        @Override public int hashCode()
+        {
             return mUri != null ? mUri.hashCode() : 0;
         }
     }
-    ShortcutDbAdapter(String databaseTable, String databaseCreate) {
+    ShortcutDbAdapter(String databaseTable, String databaseCreate)
+    {
         mDatabaseTable = databaseTable;
     }
 
     /*
      * Open the shortcut database
      */
-    private void open(Context ct) throws SQLException {
-        if(mDbHelper==null&&ct!=null)
+    private void open(Context ct) throws SQLException
+    {
+        if (mDbHelper == null && ct != null)
             mDbHelper = new DatabaseHelper(ct.getApplicationContext());
-        if(mDbHelper!=null)
+        if (mDbHelper != null)
             mDb = mDbHelper.getWritableDatabase();
     }
 
     /*
      * Close the shortcut database
      */
-    public void close() {
-        if (mDb != null && mDb.isOpen()) {
+    public void close()
+    {
+        if (mDb != null && mDb.isOpen())
+        {
             mDb.close();
         }
-        if (mDbHelper != null) {
+        if (mDbHelper != null)
+        {
             mDbHelper.close();
         }
     }
@@ -206,8 +218,36 @@ public enum ShortcutDbAdapter {
      * NEW 2015: better have direct access to the cursor
      * @return
      */
-    public Cursor queryAllShortcuts(Context context) {
+    public Cursor queryAllShortcuts(Context context)
+    {
         return getAllShortcuts(context, null, null);
+    }
+
+    /** Worker-only copied source names/locations, without opening or closing the singleton connection. */
+    public List<Shortcut> readCopiedShortcuts(Context context)
+    {
+        if (!context.getDatabasePath(DATABASE_NAME).isFile())
+            return java.util.Collections.emptyList();
+        try (SQLiteDatabase db = SQLiteDatabase.openDatabase(context.getDatabasePath(DATABASE_NAME).getPath(), null,
+                                                             SQLiteDatabase.OPEN_READONLY))
+        {
+            db.execSQL("SAVEPOINT supernova_source_names");
+            try
+            {
+                try (Cursor rows = db.query(mDatabaseTable, SHORTCUT_COLS, null, null, null, null, KEY_ROWID))
+                {
+                    return java.util.Collections.unmodifiableList(cursorToShortcutList(rows));
+                }
+            }
+            finally
+            {
+                db.execSQL("RELEASE SAVEPOINT supernova_source_names");
+            }
+        }
+        catch (SQLiteException unavailable)
+        {
+            return null;
+        }
     }
 
     /**
@@ -215,61 +255,82 @@ public enum ShortcutDbAdapter {
      * Uses a local DatabaseHelper so the singleton mDb/mDbHelper state is never touched.
      * Safe to call from any thread.
      */
-    public List<Uri> getRescanUris(Context context) {
+    public List<Uri> getRescanUris(Context context)
+    {
         List<Uri> uris = new ArrayList<>();
         DatabaseHelper helper = new DatabaseHelper(context.getApplicationContext());
-        try {
+        try
+        {
             SQLiteDatabase db = helper.getReadableDatabase();
-            Cursor c = db.query(mDatabaseTable,
-                    new String[]{KEY_PATH, KEY_RESCAN},
-                    KEY_RESCAN + " = 1",
-                    null, null, null, null);
-            try {
-                while (c.moveToNext()) {
+            Cursor c = db.query(mDatabaseTable, new String[] {KEY_PATH, KEY_RESCAN}, KEY_RESCAN + " = 1", null, null,
+                                null, null);
+            try
+            {
+                while (c.moveToNext())
+                {
                     String path = c.getString(c.getColumnIndexOrThrow(KEY_PATH));
-                    if (path != null) uris.add(Uri.parse(path));
+                    if (path != null)
+                        uris.add(Uri.parse(path));
                 }
-            } finally {
+            }
+            finally
+            {
                 c.close();
             }
-        } catch (Exception e) {
+        }
+        catch (Exception e)
+        {
             Log.w(TAG, "getRescanUris: failed", e);
-        } finally {
+        }
+        finally
+        {
             helper.close();
         }
         return uris;
     }
 
     /** Returns every indexed root, or null if the database could not be read. */
-    public List<Uri> getIndexedUris(Context context) {
+    public List<Uri> getIndexedUris(Context context)
+    {
         List<Uri> uris = new ArrayList<>();
         DatabaseHelper helper = new DatabaseHelper(context.getApplicationContext());
-        try {
+        try
+        {
             SQLiteDatabase db = helper.getReadableDatabase();
-            Cursor c = db.query(mDatabaseTable, new String[]{KEY_PATH},
-                    null, null, null, null, null);
-            try {
-                while (c.moveToNext()) {
+            Cursor c = db.query(mDatabaseTable, new String[] {KEY_PATH}, null, null, null, null, null);
+            try
+            {
+                while (c.moveToNext())
+                {
                     String path = c.getString(c.getColumnIndexOrThrow(KEY_PATH));
-                    if (path != null) uris.add(Uri.parse(path));
+                    if (path != null)
+                        uris.add(Uri.parse(path));
                 }
-            } finally {
+            }
+            finally
+            {
                 c.close();
             }
-        } catch (Exception e) {
+        }
+        catch (Exception e)
+        {
             Log.w(TAG, "getIndexedUris: failed", e);
             return null;
-        } finally {
+        }
+        finally
+        {
             helper.close();
         }
         return uris;
     }
 
-    public int numberOfShortcuts(Context context) {
+    public int numberOfShortcuts(Context context)
+    {
         Cursor shortcuts = getAllShortcuts(context, null, null);
         if (shortcuts == null)
             return 0;
-        else {
+        else
+        {
             int count = shortcuts.getCount();
             shortcuts.close();
             return count;
@@ -281,7 +342,8 @@ public enum ShortcutDbAdapter {
      * This new version does not need the ipPath parameter, it just use the regular path + a name
      * @return true if it succeeded
      */
-    public boolean addShortcut(Context context, Shortcut shortcut) {
+    public boolean addShortcut(Context context, Shortcut shortcut)
+    {
         SQLiteDatabase db = new DatabaseHelper(context).getWritableDatabase();
         ContentValues val = new ContentValues(2);
         val.put(KEY_PATH, shortcut.getUri());
@@ -301,10 +363,11 @@ public enum ShortcutDbAdapter {
      * NEW 2015: better have direct access to the DB
      * @return true if it succeeded
      */
-    public boolean deleteShortcut(Context context, long shortcutId) {
+    public boolean deleteShortcut(Context context, long shortcutId)
+    {
         open(context);
         SQLiteDatabase db = new DatabaseHelper(context).getWritableDatabase();
-        boolean success = (db.delete(mDatabaseTable, KEY_ROWID + " = ?", new String[]{Long.toString(shortcutId)}) > 0);
+        boolean success = (db.delete(mDatabaseTable, KEY_ROWID + " = ?", new String[] {Long.toString(shortcutId)}) > 0);
 
         db.close();
         return success;
@@ -314,18 +377,14 @@ public enum ShortcutDbAdapter {
      * NEW 2015: better have direct access to the DB
      * @return the (first) shortcut ID if this path is in the shortcut database
      */
-    public long isShortcut(Context context, String path) {
+    public long isShortcut(Context context, String path)
+    {
         open(context);
-        Cursor c = mDb.query(mDatabaseTable,
-                SHORTCUT_COLS,
-                KEY_PATH + " = ?",
-                new String[]{path},
-                null,
-                null,
-                null);
+        Cursor c = mDb.query(mDatabaseTable, SHORTCUT_COLS, KEY_PATH + " = ?", new String[] {path}, null, null, null);
         c.moveToFirst();
-        long id=-1;
-        if (c.getCount()>0) {
+        long id = -1;
+        if (c.getCount() > 0)
+        {
             id = c.getLong(c.getColumnIndexOrThrow(KEY_ROWID));
         }
         c.close();
@@ -333,79 +392,127 @@ public enum ShortcutDbAdapter {
         return id;
     }
 
-    public boolean deleteShortcut(Context context, String uri) {
+    public boolean deleteShortcut(Context context, String uri)
+    {
         // Delete the shortcut stored in the provided row
         boolean ret;
-        String [] where = {
-                uri, uri
-        };
+        String[] where = {uri, uri};
         open(context);
-        ret = mDb.delete(mDatabaseTable, KEY_PATH + " = ? OR "+KEY_IPPATH +" = ?", where) > 0;
+        ret = mDb.delete(mDatabaseTable, KEY_PATH + " = ? OR " + KEY_IPPATH + " = ?", where) > 0;
         close();
         return ret;
     }
 
-    public Cursor getAllShortcuts(Context context, String where, String [] whereArgs) {
-        try {
+    public Cursor getAllShortcuts(Context context, String where, String[] whereArgs)
+    {
+        try
+        {
             open(context);
-            if (mDb == null || !mDb.isOpen()) {
+            if (mDb == null || !mDb.isOpen())
+            {
                 Log.e(TAG, "getAllShortcuts: Database is closed or null!");
                 return null;
             }
-            return mDb.query(mDatabaseTable,
-                    SHORTCUT_COLS,
-                    where,
-                    whereArgs,
-                    null,
-                    null,
-                    null);
+            return mDb.query(mDatabaseTable, SHORTCUT_COLS, where, whereArgs, null, null, null);
         }
-        catch (SQLiteException | NullPointerException e) {
+        catch (SQLiteException | NullPointerException e)
+        {
             // The table corresponding to this type does not exist yet
             Log.w(TAG, "getAllShortcuts: Exception occurred", e);
             return null;
         }
     }
 
-    public void setRescanShortcut(Context context, boolean toRescan, String shortcutName) {
+    public void setRescanShortcut(Context context, boolean toRescan, String shortcutName)
+    {
         // mark shortcut to be considered for automatic/global rescan
         open(context);
         ContentValues cv = new ContentValues(1);
         cv.put(KEY_RESCAN, toRescan ? 1 : 0);
-        mDb.update(mDatabaseTable, cv, KEY_NAME + " = ?", new String[]{shortcutName});
+        mDb.update(mDatabaseTable, cv, KEY_NAME + " = ?", new String[] {shortcutName});
         close();
     }
 
-    public void setRescanShortcutById(Context context, boolean toRescan, long shortcutId) {
+    public void setRescanShortcutById(Context context, boolean toRescan, long shortcutId)
+    {
         open(context);
-        try {
+        try
+        {
             ContentValues values = new ContentValues(1);
             values.put(KEY_RESCAN, toRescan ? 1 : 0);
-            mDb.update(mDatabaseTable, values, KEY_ROWID + " = ?", new String[]{Long.toString(shortcutId)});
-        } finally { close(); }
+            mDb.update(mDatabaseTable, values, KEY_ROWID + " = ?", new String[] {Long.toString(shortcutId)});
+        }
+        finally
+        {
+            close();
+        }
     }
 
     /** Root changes and preference commit form one user transaction; database failure rolls back stable IDs. */
-    public synchronized boolean applySupernovaRoots(Context context,java.util.List<String> added,java.util.List<String> removed,java.util.function.BooleanSupplier savePreferences){
-        open(context);mDb.beginTransaction();try{
-            java.util.Map<String,Long> roots=new java.util.HashMap<>();try(Cursor cursor=mDb.query(mDatabaseTable,SHORTCUT_COLS,null,null,null,null,null)){while(cursor.moveToNext())roots.put(com.archos.mediaprovider.video.SupernovaLibraryPolicy.canonical(Uri.parse(cursor.getString(1))),cursor.getLong(0));}
-            for(String root:removed){if(root.startsWith("file:"))continue;Long id=roots.get(root);if(id==null||mDb.delete(mDatabaseTable,KEY_ROWID+"=?",new String[]{String.valueOf(id)})!=1)return false;roots.remove(root);}
-            for(String root:added){if(root.startsWith("file:")||roots.containsKey(root))continue;Uri uri=Uri.parse(root);ContentValues row=new ContentValues();row.put(KEY_PATH,root);row.put(KEY_NAME,uri.getLastPathSegment()==null?uri.getHost():uri.getLastPathSegment());row.put(KEY_RESCAN,1);if(mDb.insertOrThrow(mDatabaseTable,null,row)<0)return false;}
-            if(!savePreferences.getAsBoolean())return false;mDb.setTransactionSuccessful();return true;
-        }finally{mDb.endTransaction();close();}
+    public synchronized boolean applySupernovaRoots(Context context, java.util.List<String> added,
+                                                    java.util.List<String> removed,
+                                                    java.util.function.BooleanSupplier savePreferences)
+    {
+        open(context);
+        mDb.beginTransaction();
+        try
+        {
+            java.util.Map<String, Long> roots = new java.util.HashMap<>();
+            try (Cursor cursor = mDb.query(mDatabaseTable, SHORTCUT_COLS, null, null, null, null, null))
+            {
+                while (cursor.moveToNext())
+                    roots.put(
+                        com.archos.mediaprovider.video.SupernovaLibraryPolicy.canonical(Uri.parse(cursor.getString(1))),
+                        cursor.getLong(0));
+            }
+            for (String root : removed)
+            {
+                if (root.startsWith("file:"))
+                    continue;
+                Long id = roots.get(root);
+                if (id == null || mDb.delete(mDatabaseTable, KEY_ROWID + "=?", new String[] {String.valueOf(id)}) != 1)
+                    return false;
+                roots.remove(root);
+            }
+            for (String root : added)
+            {
+                if (root.startsWith("file:") || roots.containsKey(root))
+                    continue;
+                Uri uri = Uri.parse(root);
+                ContentValues row = new ContentValues();
+                row.put(KEY_PATH, root);
+                row.put(KEY_NAME, uri.getLastPathSegment() == null ? uri.getHost() : uri.getLastPathSegment());
+                row.put(KEY_RESCAN, 1);
+                if (mDb.insertOrThrow(mDatabaseTable, null, row) < 0)
+                    return false;
+            }
+            if (!savePreferences.getAsBoolean())
+                return false;
+            mDb.setTransactionSuccessful();
+            return true;
+        }
+        finally
+        {
+            mDb.endTransaction();
+            close();
+        }
     }
 
-    public List<Shortcut> cursorToShortcutList(Cursor cursor){
-        List<Shortcut>shortcuts = new ArrayList<>();
-        if(cursor.getCount()>0){
+    public List<Shortcut> cursorToShortcutList(Cursor cursor)
+    {
+        List<Shortcut> shortcuts = new ArrayList<>();
+        if (cursor.getCount() > 0)
+        {
             cursor.moveToFirst();
-            do{
+            do
+            {
                 shortcuts.add(cursorToShortcut(cursor));
-            }while (cursor.moveToNext());
+            } while (cursor.moveToNext());
         }
         return shortcuts;
     }
-    private Shortcut cursorToShortcut(Cursor cursor){
+    private Shortcut cursorToShortcut(Cursor cursor)
+    {
         int rowIdColumnIndex = cursor.getColumnIndex(KEY_ROWID);
         int pathColumnIndex = cursor.getColumnIndex(KEY_PATH);
         int nameColumnIndex = cursor.getColumnIndex(KEY_NAME);
@@ -418,36 +525,42 @@ public enum ShortcutDbAdapter {
         shortcut.setID(rowId);
         return shortcut;
     }
-    private static class DatabaseHelper extends SQLiteOpenHelper {
+    private static class DatabaseHelper extends SQLiteOpenHelper
+    {
 
-        DatabaseHelper(Context context) {
+        DatabaseHelper(Context context)
+        {
             super(context, DATABASE_NAME, null, DATABASE_VERSION);
         }
 
-        @Override
-        public void onCreate(SQLiteDatabase db) {
-            if (DBG) Log.d(TAG, "onCreate: creating db " + DATABASE_VIDEO_TABLE);
+        @Override public void onCreate(SQLiteDatabase db)
+        {
+            if (DBG)
+                Log.d(TAG, "onCreate: creating db " + DATABASE_VIDEO_TABLE);
             // This method is only called once when the database is created for the first time
             db.execSQL(DATABASE_CREATE_VIDEO5);
         }
 
-        @Override
-        public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion)
+        {
             Log.d(TAG, "onUpgrade: upgrading database from version " + oldVersion + " to " + newVersion);
-            if (oldVersion < 2) {
-                db.execSQL("ALTER TABLE "+DATABASE_VIDEO_TABLE+" ADD COLUMN " + KEY_IPPATH + " TEXT");
+            if (oldVersion < 2)
+            {
+                db.execSQL("ALTER TABLE " + DATABASE_VIDEO_TABLE + " ADD COLUMN " + KEY_IPPATH + " TEXT");
             }
-            if (oldVersion < 3) {
-                db.execSQL("ALTER TABLE "+DATABASE_VIDEO_TABLE+" ADD COLUMN " + KEY_NAME + " TEXT");
+            if (oldVersion < 3)
+            {
+                db.execSQL("ALTER TABLE " + DATABASE_VIDEO_TABLE + " ADD COLUMN " + KEY_NAME + " TEXT");
             }
-            if (oldVersion < 4) {
-                db.execSQL("ALTER TABLE "+DATABASE_VIDEO_TABLE+" ADD COLUMN " + KEY_FRIENDLY_URI + " TEXT");
+            if (oldVersion < 4)
+            {
+                db.execSQL("ALTER TABLE " + DATABASE_VIDEO_TABLE + " ADD COLUMN " + KEY_FRIENDLY_URI + " TEXT");
             }
-            if (oldVersion < 5) {
-                db.execSQL("ALTER TABLE "+DATABASE_VIDEO_TABLE+" ADD COLUMN " + KEY_RESCAN + " INTEGER DEFAULT (1)");
+            if (oldVersion < 5)
+            {
+                db.execSQL("ALTER TABLE " + DATABASE_VIDEO_TABLE + " ADD COLUMN " + KEY_RESCAN +
+                           " INTEGER DEFAULT (1)");
             }
         }
     }
-
-
 }

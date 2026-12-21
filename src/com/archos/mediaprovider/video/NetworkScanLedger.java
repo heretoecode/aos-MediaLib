@@ -17,6 +17,17 @@ import java.util.concurrent.TimeUnit;
 /** Exact ownership for counted scheduler work; all transitions use the same monitor. */
 final class NetworkScanLedger
 {
+    private static long generation;
+
+    static synchronized long generation()
+    {
+        return generation;
+    }
+
+    static synchronized List<Member> register(Context context, List<Uri> roots, long expectedGeneration)
+    {
+        return expectedGeneration == generation ? register(context, roots) : java.util.Collections.emptyList();
+    }
     static final String EXTRA_MEMBER = "scan_member_extra";
     static final long START_ACK_MS = 15_000L;
     static final long SOURCE_MS = 300_000L;
@@ -186,6 +197,18 @@ final class NetworkScanLedger
         {
             if (member.service == service)
                 reject(member);
+        }
+    }
+
+    static synchronized void cancelAll()
+    {
+        generation++;
+        for (Member member : new ArrayList<>(MEMBERS.values()))
+        {
+            member.failureStage = "user_cancelled";
+            if (member.sourceDeadline != null)
+                member.sourceDeadline.cancel(false);
+            reject(member);
         }
     }
 

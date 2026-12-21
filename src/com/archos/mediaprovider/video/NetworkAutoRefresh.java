@@ -65,6 +65,13 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
     // Note: cleared as soon as delayed scan broadcasts are queued, not when the scans complete,
     // so it does not protect against overlapping scan batches — that is pre-existing behaviour.
     private static final AtomicBoolean sRescanInProgress = new AtomicBoolean(false);
+    private static final String REQUEST_GENERATION = "supernova_scan_request_generation";
+    private static final java.util.concurrent.ExecutorService PREPARATION =
+        java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+            Thread thread = new Thread(r, "NetworkScanPreparation");
+            thread.setDaemon(true);
+            return thread;
+        });
     private static Application mApplication;
 
     public static final String ACTION_RESCAN_INDEXED_FOLDERS = "com.archos.mediaprovider.video.NetworkAutoRefresh";
@@ -101,16 +108,19 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
             // goAsync keeps the BroadcastReceiver context alive until finish() is called,
             // allowing the DB queries inside handleRescan to run on a background thread.
             final PendingResult pendingResult = goAsync();
-            new Thread(() -> {
+            final Intent request = new Intent(intent);
+            if (!request.hasExtra(REQUEST_GENERATION))
+                request.putExtra(REQUEST_GENERATION, NetworkScanLedger.generation());
+            PREPARATION.execute(() -> {
                 try
                 {
-                    handleRescan(context, intent);
+                    handleRescan(context, request);
                 }
                 finally
                 {
                     pendingResult.finish();
                 }
-            }, "NetworkAutoRefresh-bg").start();
+            });
         }
     }
 
@@ -134,6 +144,7 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
 
     private void doRescan(Context context, Intent intent)
     {
+        long requestGeneration = intent.getLongExtra(REQUEST_GENERATION, NetworkScanLedger.generation());
         SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(context);
         /*
             do not scan if auto scan and already scan lately (for example on restart of device) or if already scanning
@@ -226,7 +237,7 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
                 final Context appContext = context.getApplicationContext();
                 Handler handler = new Handler(Looper.getMainLooper());
                 final java.util.List<NetworkScanLedger.Member> members =
-                    NetworkScanLedger.register(appContext, eligible);
+                    NetworkScanLedger.register(appContext, eligible, requestGeneration);
                 if (!members.isEmpty())
                 {
                     int scanCount = 0;
@@ -377,6 +388,7 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
             return;
         Intent intent = new Intent(context, NetworkAutoRefresh.class);
         intent.setAction(ACTION_FORCE_RESCAN_INDEXED_FOLDERS);
+        intent.putExtra(REQUEST_GENERATION, NetworkScanLedger.generation());
         intent.setPackage(ArchosUtils.getGlobalContext().getPackageName());
         context.sendBroadcast(intent);
     }

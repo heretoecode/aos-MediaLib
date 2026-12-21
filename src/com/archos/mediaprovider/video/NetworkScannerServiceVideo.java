@@ -294,7 +294,8 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
     }
 
     @SuppressWarnings("deprecation")
-    // WIFI_MODE_FULL_HIGH_PERF: intentionally used across API levels to preserve Wi-Fi throughput during background indexing
+    // WIFI_MODE_FULL_HIGH_PERF: intentionally used across API levels to preserve Wi-Fi throughput during background
+    // indexing
     @Override
     public void onCreate()
     {
@@ -393,7 +394,8 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                 log.debug("scanner preference extras present");
             mRecordOnFailPreference = recordOnFailPreference;
             if (mRecordEndOfScanPreference ==
-                null) //reset only when null to avoid pred not being written when another intent with no pref comes just after (this will be written when service stops)
+                null) // reset only when null to avoid pred not being written when another intent with no pref comes
+                // just after (this will be written when service stops)
                 mRecordEndOfScanPreference = recordEndOfScanPreference;
         }
         else
@@ -911,6 +913,8 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
     private static final String IN_FOLDER_SELECT =
         "(" + MediaColumns.DATA + " LIKE ?||'%' OR " + MediaColumns.DATA + " LIKE ?||'%')";
     private int previewAdded, previewUpdated;
+    private Uri previewRoot;
+    private long previewLastProgress;
     private String previewBatchId;
     static String previewBatch(long batchId)
     {
@@ -957,6 +961,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
             event.putExtra("phase", phase)
                 .putExtra("source_id", id.toString())
                 .putExtra("checked", checked)
+                .putExtra("total", "complete".equals(phase) ? checked : -1)
                 .putExtra("added", added)
                 .putExtra("updated", updated)
                 .putExtra("sources_total", total)
@@ -1102,6 +1107,8 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         }
         mFoundFiles = 0;
         sFilesFoundCount = 0;
+        previewRoot = what;
+        previewLastProgress = 0;
         sRemainingDeletes = 0;
         sIsDeleting = false;
         MetaFile2 f = null;
@@ -1574,6 +1581,15 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
             if (mBlacklist.isFilenameBlacklisted(FileUtils.getName(file.getUri())))
                 return;
             sFilesFoundCount++;
+            if (mService != null && mService.previewRoot != null)
+            {
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (now - mService.previewLastProgress >= 1000)
+                {
+                    mService.previewLastProgress = now;
+                    mService.previewScanEvent(mService.previewRoot, "indexing");
+                }
+            }
             if (mService != null)
             {
                 String dirPath = FileUtils.getParentUrl(file.getUri().toString());
@@ -1639,7 +1655,8 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                     log.trace("FileVisitListener.onFile: File is new, serverId={}, {}", mServerId,
                               file.getUri().toString());
                 mAlreadyAddedUpnpFiles.add(
-                    uniqueId); // needed because main difference with usual indexing : a same file can be found twice in one round
+                    uniqueId); // needed because main difference with usual indexing : a same file can be found twice in
+                // one round
                 mBulkHandler.addInsert(new FileScanInfo(file, mStorageId), mServerId);
             }
             else if (log.isTraceEnabled())

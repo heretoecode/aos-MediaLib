@@ -81,6 +81,12 @@ public final class ScanMetadataHandoff
         }
     }
 
+    /** Explicit Stop must not restart identification when the process next enters the foreground. */
+    public static synchronized void cancelPending(Context context)
+    {
+        prefs(context).edit().remove(PENDING).remove(FORCE).commit();
+    }
+
     private ScanMetadataHandoff()
     {
     }

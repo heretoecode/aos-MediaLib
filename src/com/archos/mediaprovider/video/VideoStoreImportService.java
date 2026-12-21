@@ -338,12 +338,13 @@ public class VideoStoreImportService extends Service implements Handler.Callback
             boolean previewInitialStart = !sActive;
             if (sActive)
             { // not first start
-                // Post-Android P: Use incremental import since our enhanced volume management handles external storage properly
+                // Post-Android P: Use incremental import since our enhanced volume management handles external storage
+                // properly
                 if (Build.VERSION.SDK_INT > Build.VERSION_CODES.P)
                 {
                     if (log.isDebugEnabled())
-                        log.debug("onStartCommand: intent == null || intent.getAction() == null, sActive == true, do " +
-                                  "MESSAGE_IMPORT_INCR (post-Android P)");
+                        log.debug("onStartCommand: intent == null || intent.getAction() == null, sActive == true, do "
+                                  + "MESSAGE_IMPORT_INCR (post-Android P)");
                     ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.onStartCommand",
                                               "intent null, sActive true do MESSAGE_IMPORT_INCR (post-Android P)");
                     m = mHandler.obtainMessage(MESSAGE_IMPORT_INCR, DONT_KILL_SELF, 0);
@@ -352,8 +353,8 @@ public class VideoStoreImportService extends Service implements Handler.Callback
                 {
                     // Pre-Android P: Keep full import for external USB storage compatibility
                     if (log.isDebugEnabled())
-                        log.debug("onStartCommand: intent == null || intent.getAction() == null, sActive == true, do " +
-                                  "MESSAGE_IMPORT_FULL (pre-Android P)");
+                        log.debug("onStartCommand: intent == null || intent.getAction() == null, sActive == true, do "
+                                  + "MESSAGE_IMPORT_FULL (pre-Android P)");
                     ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.onStartCommand",
                                               "intent null, sActive true do MESSAGE_IMPORT_FULL (pre-Android P)");
                     m = mHandler.obtainMessage(MESSAGE_IMPORT_FULL, DONT_KILL_SELF, 0);
@@ -364,8 +365,8 @@ public class VideoStoreImportService extends Service implements Handler.Callback
             {
                 // do a full import here to make sure that we have initial data
                 if (log.isDebugEnabled())
-                    log.debug("onStartCommand: intent == null || intent.getAction() == null, sActive == false, do " +
-                              "MESSAGE_IMPORT_FULL");
+                    log.debug("onStartCommand: intent == null || intent.getAction() == null, sActive == false, do "
+                              + "MESSAGE_IMPORT_FULL");
                 ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.onStartCommand",
                                           "intent null, sActive false do MESSAGE_IMPORT_FULL");
                 m = mHandler.obtainMessage(MESSAGE_IMPORT_FULL, DONT_KILL_SELF, 0);
@@ -383,7 +384,8 @@ public class VideoStoreImportService extends Service implements Handler.Callback
             // forward startId to handler thread
             // /!\ if an action is added CHECK in startIfHandles if action is listed /!\
             String action = intent.getAction();
-            // stopForeground needs to be called at each action finished when service gets idle: this is taken care by handleMessage
+            // stopForeground needs to be called at each action finished when service gets idle: this is taken care by
+            // handleMessage
             if (Intent.ACTION_MEDIA_SCANNER_FINISHED.equals(action) ||
                 ArchosMediaIntent.ACTION_VIDEO_SCANNER_STORAGE_PERMISSION_GRANTED.equals(action))
             {
@@ -502,7 +504,8 @@ public class VideoStoreImportService extends Service implements Handler.Callback
         try
         {
             context.startService(
-                intent); // triggers an initial video import on local storage because files might have been created meanwhile
+                intent); // triggers an initial video import on local storage because files might have been created
+                         // meanwhile
         }
         catch (IllegalStateException e)
         {
@@ -774,7 +777,8 @@ public class VideoStoreImportService extends Service implements Handler.Callback
 
         try
         {
-            // tidy up the accumulated actor director writer studio genre piled up in v_.*_deletable tables in one shot during deletes
+            // tidy up the accumulated actor director writer studio genre piled up in v_.*_deletable tables in one shot
+            // during deletes
             // it has been moved from scraperTables triggers here to gain in efficiency
             db.execSQL("delete from actor where _id in (select _id from v_actor_deletable)");
             db.execSQL("delete from director where _id in (select _id from v_director_deletable)");
@@ -793,7 +797,8 @@ public class VideoStoreImportService extends Service implements Handler.Callback
                 c.close();
         }
 
-        // break down the scan in batch of WINDOW_SIZE in order to avoid SQLiteBlobTooBigException: Row too big to fit into CursorWindow crash
+        // break down the scan in batch of WINDOW_SIZE in order to avoid SQLiteBlobTooBigException: Row too big to fit
+        // into CursorWindow crash
         // note that the db is being modified during import
         // The goal here is to remove from delete_files table all files that are still referenced in the database
         // so that they are not deleted from disk in the next loop.
@@ -855,8 +860,8 @@ public class VideoStoreImportService extends Service implements Handler.Callback
         {
             PreviewLocalImportTrace.problem("processDeleteFileAndVobCallback",
                                             new IllegalStateException("Import stage did not complete"));
-            log.error("processDeleteFileAndVobCallback: protection phase failed, ABORTING disk deletion to prevent " +
-                      "data loss");
+            log.error("processDeleteFileAndVobCallback: protection phase failed, ABORTING disk deletion to prevent "
+                      + "data loss");
             return;
         }
 
@@ -886,7 +891,8 @@ public class VideoStoreImportService extends Service implements Handler.Callback
         try
         {
             // note: seems that the delete is performed not as a table trigger anymore but elsewhere
-            // break down the scan in batch of WINDOW_SIZE in order to avoid SQLiteBlobTooBigException: Row too big to fit into CursorWindow crash
+            // break down the scan in batch of WINDOW_SIZE in order to avoid SQLiteBlobTooBigException: Row too big to
+            // fit into CursorWindow crash
             // note that the db is being modified during import
             while (isForeground)
             {
@@ -897,8 +903,8 @@ public class VideoStoreImportService extends Service implements Handler.Callback
                         "SELECT * FROM delete_files ORDER BY " + BaseColumns._ID + " ASC LIMIT " + WINDOW_SIZE, null);
                     cCount = c.getCount();
                     if (log.isDebugEnabled())
-                        log.debug("processDeleteFileAndVobCallback: delete_files new batch fetching window={} -> " +
-                                  "cursor has size {}",
+                        log.debug("processDeleteFileAndVobCallback: delete_files new batch fetching window={} -> "
+                                      + "cursor has size {}",
                                   WINDOW_SIZE, cCount);
                     if (cCount == 0)
                     {
@@ -916,7 +922,8 @@ public class VideoStoreImportService extends Service implements Handler.Callback
                                       count);
                         DeleteFileCallbackArgs = new String[] {path, String.valueOf(count)};
                         delCb.callback(DeleteFileCallbackArgs);
-                        // purge the db: delete row even if file delete callback fails (file deletion could be handled elsewhere
+                        // purge the db: delete row even if file delete callback fails (file deletion could be handled
+                        // elsewhere
                         try
                         {
                             // path should not be null but deal with it and remove entry in this case
@@ -942,8 +949,8 @@ public class VideoStoreImportService extends Service implements Handler.Callback
                         {
                             PreviewLocalImportTrace.problem("processDeleteFileAndVobCallback",
                                                             new IllegalStateException("Import stage did not complete"));
-                            log.error("processDeleteFileAndVobCallback: delete_files batch made no progress ({} " +
-                                      "remaining), stopping cleanup for this import",
+                            log.error("processDeleteFileAndVobCallback: delete_files batch made no progress ({} "
+                                          + "remaining), stopping cleanup for this import",
                                       remainingDeleteFiles);
                             break;
                         }
@@ -952,8 +959,8 @@ public class VideoStoreImportService extends Service implements Handler.Callback
                 catch (RuntimeException e)
                 {
                     PreviewLocalImportTrace.problem("processDeleteFileAndVobCallback", e);
-                    log.error("processDeleteFileAndVobCallback: SQLException or IllegalStateException or " +
-                              "CursorWindowAllocationException",
+                    log.error("processDeleteFileAndVobCallback: SQLException or IllegalStateException or "
+                                  + "CursorWindowAllocationException",
                               e);
                     if (CRASH_ON_ERROR)
                         throw new RuntimeException(e);
@@ -976,7 +983,8 @@ public class VideoStoreImportService extends Service implements Handler.Callback
             }
         }
 
-        // break down the scan in batch of WINDOW_SIZE in order to avoid SQLiteBlobTooBigException: Row too big to fit into CursorWindow crash
+        // break down the scan in batch of WINDOW_SIZE in order to avoid SQLiteBlobTooBigException: Row too big to fit
+        // into CursorWindow crash
         // note that the db is being modified during import
         while (isForeground)
         {
@@ -986,10 +994,11 @@ public class VideoStoreImportService extends Service implements Handler.Callback
                                 null);
                 cCount = c.getCount();
                 if (log.isDebugEnabled())
-                    log.debug("processDeleteFileAndVobCallback: delete_files new batch fetching window={} -> cursor " +
-                              "has size {}",
+                    log.debug("processDeleteFileAndVobCallback: delete_files new batch fetching window={} -> cursor "
+                                  + "has size {}",
                               WINDOW_SIZE, cCount);
-                // TOFIX crashes with CursorWindowAllocationException when doing getCount() though rawQuery is paginated catch it via RuntimeException
+                // TOFIX crashes with CursorWindowAllocationException when doing getCount() though rawQuery is paginated
+                // catch it via RuntimeException
                 if (cCount == 0)
                 {
                     if (log.isDebugEnabled())
@@ -1004,7 +1013,8 @@ public class VideoStoreImportService extends Service implements Handler.Callback
                         log.trace("processDeleteFileAndVobCallback: vob_insert {} path {}", id, path);
                     VobUpdateCallbackArgs = new String[] {path};
                     vobCb.callback(VobUpdateCallbackArgs);
-                    // purge the db: delete row even if file delete callback fails (file deletion could be handled elsewhere
+                    // purge the db: delete row even if file delete callback fails (file deletion could be handled
+                    // elsewhere
                     try
                     {
                         if (path == null)
@@ -1119,7 +1129,8 @@ public class VideoStoreImportService extends Service implements Handler.Callback
         {
             if (log.isDebugEnabled())
                 log.debug("onChange");
-            // to avoid sending message to dead thread because mHandlerThread is no more, need to relaunch the service so that it is recreated in onCreate
+            // to avoid sending message to dead thread because mHandlerThread is no more, need to relaunch the service
+            // so that it is recreated in onCreate
             // happens really often
             if (importOk() && mHandler != null)
             {
@@ -1197,6 +1208,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
         {
             PreviewLocalImportTrace.cancelQueued(mHandler);
             mHandlerThread.quit();
+            mHandlerThread.interrupt();
             mHandlerThread = null;
         }
         // Clean up the importer
