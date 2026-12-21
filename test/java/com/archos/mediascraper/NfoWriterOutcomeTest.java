@@ -137,4 +137,28 @@ public class NfoWriterOutcomeTest
             worker.join(5000);
         }
     }
+    @Test public void cancellationWhileOpeningOutputCannotLeaveAnEmptyNfoFile() throws Exception
+    {
+        File video = new File(temporary.getRoot(), "One.mkv");
+        File target = new File(temporary.getRoot(), "One" + NfoParser.CUSTOM_NFO_EXTENSION);
+        NfoExportCancellation cancellation = new NfoExportCancellation();
+        MovieTags tags = new MovieTags();
+        tags.setTitle("Library title");
+        try (var factory = mockStatic(FileEditorFactoryWithUpnp.class))
+        {
+            FileEditor editor = mock(FileEditor.class);
+            when(editor.getOutputStream()).thenAnswer(call -> {
+                OutputStream opened = new FileOutputStream(target);
+                cancellation.cancel();
+                return opened;
+            });
+            when(editor.delete()).thenAnswer(call -> target.delete());
+            factory.when(() -> FileEditorFactoryWithUpnp.getFileEditorForUrl(Uri.fromFile(target), null))
+                .thenReturn(editor);
+            assertEquals(
+                NfoExportProgress.Outcome.CANCELLED,
+                NfoWriter.exportChecked(Uri.fromFile(video), tags, new NfoWriter.ExportContext(), cancellation));
+        }
+        assertFalse(target.exists());
+    }
 }
