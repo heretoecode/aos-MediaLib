@@ -1836,7 +1836,9 @@ public class TraktService extends Service implements DefaultLifecycleObserver {
     @SuppressWarnings("unchecked")
     private void syncLists() {
         if (log.isDebugEnabled()) log.debug("syncLists");
-        Cursor cursor = getContentResolver().query(VideoStore.List.LIST_CONTENT_URI,VideoStore.List.Columns.COLUMNS, null, null, null);
+        Cursor cursor = getContentResolver().query(VideoStore.List.LIST_CONTENT_URI,VideoStore.List.Columns.COLUMNS,
+                "(" + VideoStore.List.Columns.SYNC_STATUS + " IS NULL OR " + VideoStore.List.Columns.SYNC_STATUS + " != ?)",
+                new String[]{String.valueOf(VideoStore.List.SyncStatus.STATUS_LOCAL_ONLY)}, null);
         List<VideoStore.List.ListObj> localLists = new ArrayList<>();
         if(cursor.getCount() > 0){
             int titleCol = cursor.getColumnIndex(VideoStore.List.Columns.TITLE);
@@ -1933,7 +1935,9 @@ public class TraktService extends Service implements DefaultLifecycleObserver {
 
         //Sync videos
         //reload local and distant
-        cursor = getContentResolver().query(VideoStore.List.LIST_CONTENT_URI,VideoStore.List.Columns.COLUMNS, null, null, null);
+        cursor = getContentResolver().query(VideoStore.List.LIST_CONTENT_URI,VideoStore.List.Columns.COLUMNS,
+                "(" + VideoStore.List.Columns.SYNC_STATUS + " IS NULL OR " + VideoStore.List.Columns.SYNC_STATUS + " != ?)",
+                new String[]{String.valueOf(VideoStore.List.SyncStatus.STATUS_LOCAL_ONLY)}, null);
         localLists = new ArrayList<>();
         if(cursor.getCount() > 0){
             int titleCol = cursor.getColumnIndex(VideoStore.List.Columns.TITLE);

@@ -686,6 +686,8 @@ public final class VideoStore {
             public static final int STATUS_NOT_SYNC = 1;
             public static final int STATUS_DELETED = 2;
             public static final int STATUS_RENAMED = 3;
+            /** Restored portable definitions have no receiving Trakt account ownership. */
+            public static final int STATUS_LOCAL_ONLY = 4;
         }
 
         public static class ListObj {
