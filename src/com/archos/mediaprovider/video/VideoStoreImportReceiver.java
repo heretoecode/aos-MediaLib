@@ -56,6 +56,7 @@ public class VideoStoreImportReceiver extends BroadcastReceiver {
             if (currentTime - sLastExecutionTime < MIN_INTERVAL_MS &&
                 currentUri != null && currentUri.equals(sLastUri)) {
                 if (DBG) Log.d(TAG, "onReceive: throttled - same URI too soon: " + currentUri);
+                NetworkScanLedger.reject(intent);
                 return;
             }
             sLastExecutionTime = currentTime;
@@ -67,6 +68,7 @@ public class VideoStoreImportReceiver extends BroadcastReceiver {
         if (! ProcessLifecycleOwner.get().getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED)) {
             // do not start services if app is in background
             if (DBG) Log.d(TAG, "onReceive: app is in background, do not start services");
+            NetworkScanLedger.reject(intent);
             return;
         }
         NetworkScannerServiceVideo.startIfHandles(context, intent);

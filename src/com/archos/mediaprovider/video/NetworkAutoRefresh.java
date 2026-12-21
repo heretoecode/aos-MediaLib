@@ -180,41 +180,33 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
                 // every scan queued below carries this id so only these folders count toward
                 // (and can complete) this batch. A sentinel id means a batch is already active
                 // and this request was rejected, so nothing must be scheduled.
-                final long scanBatchId = AutoScrapeService.startNetworkScanBatch(eligible.size());
-                if (scanBatchId == AutoScrapeService.STANDALONE_SCAN_BATCH_ID) {
-                    if (log.isDebugEnabled()) log.debug("onReceive: a scan batch is already active, skipping this refresh");
-                } else {
+                final Context appContext = context.getApplicationContext();
+                Handler handler = new Handler(Looper.getMainLooper());
+                final java.util.List<NetworkScanLedger.Member> members = NetworkScanLedger.register(appContext, eligible);
+                if (!members.isEmpty()) {
                     int scanCount = 0;
-                    Handler handler = new Handler(Looper.getMainLooper());
-                    for (Uri uri : eligible) {
-                        if (log.isDebugEnabled()) log.debug("onReceive: scanning {}", uri);
-                        final Uri scanUri = uri;
+                    for (NetworkScanLedger.Member member : members) {
                         final long delayMs = 100L + (scanCount * 2000L);
-                        // Use global application context in the lambda: it fires after pendingResult.finish()
-                        // so the receiver's context may already be invalidated.
-                        final Context appContext = ArchosUtils.getGlobalContext();
-                        boolean scheduled = handler.postDelayed(() -> {
-                            Intent refreshIntent = new Intent(ArchosMediaIntent.ACTION_VIDEO_SCANNER_SCAN_FILE, scanUri);
-                            refreshIntent.putExtra(NetworkScannerServiceVideo.RECORD_ON_FAIL_PREFERENCE, AUTO_RESCAN_ERROR);
-                            refreshIntent.putExtra(NetworkScannerServiceVideo.RECORD_END_OF_SCAN_PREFERENCE, AUTO_RESCAN_LAST_SCAN);
-                            refreshIntent.putExtra(NetworkScannerServiceVideo.EXTRA_SCAN_BATCH_ID, scanBatchId);
-                            refreshIntent.setPackage(appContext.getPackageName());
-                            appContext.sendBroadcast(refreshIntent);
-                        }, delayMs);
-                        if (!scheduled) {
-                            NetworkScannerServiceVideo.previewScanEvent(appContext,scanUri,"failed",Long.toString(scanBatchId),eligible.size(),0,0,0);
-                            // The looper is exiting and this scan will never run: release its slot
-                            // so the batch can still reach zero, and route the completion through
-                            // shared handling so that if this released slot owns the final
-                            // completion (earlier scans already succeeded) post-scan scraping still
-                            // starts instead of being silently dropped.
-                            log.warn("onReceive: failed to schedule scan for {}, releasing its batch slot", scanUri);
-                            NetworkScannerServiceVideo.previewFinish(appContext,scanUri,Long.toString(scanBatchId),AutoScrapeService.completeNetworkScan(scanBatchId, false, false),0,0,0);
-                            continue;
+                        try {
+                            boolean scheduled = handler.postDelayed(() -> {
+                                if (!NetworkScanLedger.pending(member)) return;
+                                Intent refreshIntent = new Intent(ArchosMediaIntent.ACTION_VIDEO_SCANNER_SCAN_FILE, member.uri);
+                                refreshIntent.putExtra(NetworkScannerServiceVideo.RECORD_ON_FAIL_PREFERENCE, AUTO_RESCAN_ERROR);
+                                refreshIntent.putExtra(NetworkScannerServiceVideo.RECORD_END_OF_SCAN_PREFERENCE, AUTO_RESCAN_LAST_SCAN);
+                                refreshIntent.putExtra(NetworkScannerServiceVideo.EXTRA_SCAN_BATCH_ID, member.batch);
+                                refreshIntent.putExtra(NetworkScanLedger.EXTRA_MEMBER, member.id);
+                                refreshIntent.setPackage(appContext.getPackageName());
+                                try {
+                                    appContext.sendBroadcast(refreshIntent);
+                                } catch (RuntimeException failure) {
+                                    NetworkScanLedger.reject(member);
+                                }
+                            }, delayMs);
+                            if (!scheduled) NetworkScanLedger.reject(member);
+                            else scanCount++;
+                        } catch (RuntimeException failure) {
+                            NetworkScanLedger.reject(member);
                         }
-                        scanCount++;
-                        NetworkScannerServiceVideo.previewScanEvent(appContext,scanUri,"queued",Long.toString(scanBatchId),eligible.size(),0,0,0);
-                        if (log.isDebugEnabled()) log.debug("onReceive: queued scan for {} with delay {}ms", uri, delayMs);
                     }
 
                     if (scanCount > 0) pref.edit().putLong(AUTO_RESCAN_LAST_SCAN, System.currentTimeMillis()).apply();
