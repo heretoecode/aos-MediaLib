@@ -253,6 +253,23 @@ public class ShowScraper4 extends BaseScraper2 {
         if (!searchResult.isOkay() || searchResult.results == null || searchResult.results.isEmpty()) {
             return new ScrapeDetailResult(null, searchResult.isMovie, null, searchResult.status, searchResult.reason);
         }
+        // Supernova P6 (a): the name read from the file leads; a found show whose title shares no word with it is
+        // never taken (a TMDB id written in the name, or a match already in the library, is kept as it is).
+        if (com.archos.mediascraper.preprocess.NameTmdbId.find(info.getFile()) <= 0) {
+            String parsedShow = ((TvShowSearchInfo) info).getShowName();
+            List<SearchResult> fitting = new ArrayList<>();
+            for (SearchResult candidate : searchResult.results) {
+                if (candidate.fromDB || com.archos.mediascraper.preprocess.TitleResemblance.resembles(
+                        parsedShow, candidate.getTitle(), candidate.getOriginalTitle()))
+                    fitting.add(candidate);
+                else
+                    log.info("searchWithTitleCollisionFallback: '{}' doesn't resemble the name in the file, skipped",
+                            candidate.getTitle());
+            }
+            if (fitting.isEmpty())
+                return new ScrapeDetailResult(null, false, null, ScrapeStatus.NOT_FOUND, null);
+            searchResult = new ScrapeSearchResult(fitting, false, searchResult.status, searchResult.reason);
+        }
 
         TvShowSearchInfo tvSearchInfo = (TvShowSearchInfo) info;
         Bundle bundle = new Bundle();

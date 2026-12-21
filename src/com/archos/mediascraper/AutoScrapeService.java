@@ -130,7 +130,8 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
                                                            VideoStore.Video.VideoColumns.SCRAPER_VIDEO_ONLINE_ID,
                                                            VideoStore.Video.VideoColumns.SCRAPER_E_SEASON,
                                                            VideoStore.Video.VideoColumns.SCRAPER_E_EPISODE,
-                                                           VideoStore.Video.VideoColumns.SCRAPER_S_NAME};
+                                                           VideoStore.Video.VideoColumns.SCRAPER_S_NAME,
+                                                           VideoStore.Video.VideoColumns.SCRAPER_S_ONLINE_ID};
     private static final AtomicReference<Thread> sScrapeWorker = new AtomicReference<>();
     private boolean restartOnNextRound = false;
     private AutoScraperBinder mBinder;
@@ -1312,9 +1313,31 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
                                         VideoStore.Video.VideoColumns.SCRAPER_VIDEO_ONLINE_ID));
                                     final int scraperType = cursor.getInt(cursor.getColumnIndexOrThrow(
                                         VideoStore.Video.VideoColumns.ARCHOS_MEDIA_SCRAPER_TYPE));
-                                    //This I have NEVER SEEN WORK! Always scrapes as an unknown, lets prove me wrong or this gets the chop too!
+                                    // Supernova P6 (a): an episode is looked up again by its show's id, never the
+                                    // episode's own (video_online_id is the episode's TMDB id for episodes), and only
+                                    // when the stored show still resembles the name in the file or folder.
+                                    long showLookupId = -1;
                                     if (scraperType == BaseTags.TV_SHOW)
                                     {
+                                        int namedShowId = com.archos.mediascraper.preprocess.NameTmdbId.find(fileUri);
+                                        long showOnlineId = cursor.getLong(cursor.getColumnIndexOrThrow(
+                                            VideoStore.Video.VideoColumns.SCRAPER_S_ONLINE_ID));
+                                        String storedShow = cursor.getString(
+                                            cursor.getColumnIndexOrThrow(VideoStore.Video.VideoColumns.SCRAPER_S_NAME));
+                                        SearchInfo parsed = SearchPreprocessor.instance().parseFileBased(fileUri, fileUri);
+                                        String parsedShow = parsed instanceof com.archos.mediascraper.preprocess.TvShowSearchInfo
+                                            ? ((com.archos.mediascraper.preprocess.TvShowSearchInfo) parsed).getShowName()
+                                            : null;
+                                        if (com.archos.mediascraper.preprocess.TitleResemblance.trustStoredShow(
+                                                namedShowId, storedShow, parsedShow))
+                                            showLookupId = com.archos.mediascraper.preprocess.TitleResemblance
+                                                .rescrapeShowId(namedShowId, showOnlineId);
+                                        if (showLookupId <= 0)
+                                            log.info("startScraping: stored show doesn't fit the file name, searching by name");
+                                    }
+                                    if (scraperType == BaseTags.TV_SHOW && showLookupId > 0)
+                                    {
+                                        videoID = showLookupId;
                                         // get the whole season
                                         long season = cursor.getLong(cursor.getColumnIndexOrThrow(
                                             VideoStore.Video.VideoColumns.SCRAPER_E_SEASON));
