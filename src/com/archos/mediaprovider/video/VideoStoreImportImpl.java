@@ -152,6 +152,7 @@ public class VideoStoreImportImpl
     {
         mIsImportInterrupted = false;
         sScope = LocalImportScope.of(mContext);
+        traceScope();
         int countStart = getLocalCount(mCr);
         if (log.isDebugEnabled())
             log.debug("doFullImport: ImportState.VIDEO.setState {}",
@@ -229,6 +230,7 @@ public class VideoStoreImportImpl
     {
         mIsImportInterrupted = false;
         sScope = LocalImportScope.of(mContext);
+        traceScope();
         int countStart = getLocalCount(mCr);
         ImportState.VIDEO.setState(countStart == 0 ? State.INITIAL_IMPORT : State.REGULAR_IMPORT);
         if (log.isDebugEnabled())
@@ -1238,6 +1240,22 @@ public class VideoStoreImportImpl
         return path.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
+    /** R35: the import's diagnostics say which storages and folders it reads, and why. */
+    private void traceScope()
+    {
+        try
+        {
+            List<String> storages = new ArrayList<>();
+            for (StorageLocation location : getMountedStorageLocations())
+                storages.add(location.path);
+            PreviewLocalImportTrace.scope(sScope.describe(storages));
+        }
+        catch (RuntimeException e)
+        {
+            PreviewLocalImportTrace.scope(sScope.reason() + "; storages unknown");
+        }
+    }
+
     static boolean isStoragePath(String storagePrefix, String path)
     {
         return path != null && path.startsWith(storagePrefix);
@@ -1561,7 +1579,8 @@ public class VideoStoreImportImpl
 
     private void doScan(ContentResolver cr, Context context, Blacklist blacklist, String source)
     {
-        String scope = source == null ? "" : " AND _data LIKE ? ESCAPE '\\'";
+        // R35: the whole-library pass obeys the import's folders, types and exclusions for local files.
+        String scope = source == null ? sScope.scanClause("_data") : " AND _data LIKE ? ESCAPE '\\'";
         String[] arguments = source == null ? null :
             new String[] {literalPrefix(source.endsWith("/") ? source : source + "/") + "%"};
         if (log.isDebugEnabled())

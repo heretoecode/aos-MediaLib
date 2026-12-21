@@ -20,6 +20,8 @@ public final class PreviewLocalImportTrace
     private int removed = -1;
     private boolean partial, countsKnown;
     private String sourceLocation = "";
+    /** R35: which storages and folders the import reads, and why. */
+    private String scope = "";
     private PreviewLocalImportTrace(Context context, boolean full)
     {
         this.context = context;
@@ -88,6 +90,16 @@ public final class PreviewLocalImportTrace
             }
             else if (parts.size() >= 3 && "mnt".equals(parts.get(0)) && "media_rw".equals(parts.get(1)))
                 trace.sourceLocation = "/storage/" + parts.get(2);
+        }
+    }
+
+    public static void scope(String words)
+    {
+        PreviewLocalImportTrace trace = CURRENT.get();
+        if (trace != null && words != null)
+        {
+            trace.scope = words.length() > 400 ? words.substring(0, 400) : words;
+            trace.emit("scope");
         }
     }
 
@@ -173,6 +185,7 @@ public final class PreviewLocalImportTrace
                                        .putExtra("checked", checked)
                                        .putExtra("total", "complete".equals(phase) ? checked : -1L)
                                        .putExtra("source_location", sourceLocation)
+                                       .putExtra("scope", scope)
                                        .putExtra("added", countsKnown ? added : -1L)
                                        .putExtra("removed", removed)
                                        .putExtra("updated", countsKnown ? updated : -1L)

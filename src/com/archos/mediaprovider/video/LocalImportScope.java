@@ -25,6 +25,8 @@ public final class LocalImportScope
     /** Added local folders as paths, or null when the library has no folder rule yet (the whole storage). */
     private final List<String> roots;
     private final List<String> excluded;
+    /** R35: why this scope (shown in the import's diagnostics line). */
+    private String reason = "added folders";
 
     LocalImportScope(Collection<String> roots, Collection<String> excluded)
     {
@@ -63,15 +65,82 @@ public final class LocalImportScope
     public static LocalImportScope of(Context context)
     {
         if (context == null || !SupernovaLibraryPolicy.retainsRecords(context))
-            return everything();
+            return everything().because("whole storage: not Supernova's library rules");
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         List<String> excluded = localPaths(prefs.getStringSet("supernova_library_exclusions", Collections.emptySet()));
         long minimum = ScanRules.minimumBytes(prefs);
         Set<String> names = ScanRules.skippedNames(prefs);
         if (!prefs.getBoolean("supernova_library_policy_initialized", false))
-            return new LocalImportScope(null, excluded).withRules(minimum, names);
+            return new LocalImportScope(null, excluded).withRules(minimum, names)
+                .because("whole storage: library folders not set up yet");
         List<String> roots = localPaths(prefs.getStringSet("supernova_library_roots", Collections.emptySet()));
-        return new LocalImportScope(roots, excluded).withRules(minimum, names);
+        return new LocalImportScope(roots, excluded).withRules(minimum, names)
+            .because(roots.isEmpty() ? "no local folder added" : "added folders");
+    }
+
+    LocalImportScope because(String why)
+    {
+        reason = why;
+        return this;
+    }
+
+    String reason()
+    {
+        return reason;
+    }
+
+    /**
+     * R35 (owner's report, 10 Dec: the start-up import still checked 97,068 rows on the Shield). Rows the import
+     * wrote before R20 stay in the library's own file list, and NOVA's metadata pass re-checked every one of them on
+     * every import (a skipped row keeps its scan state, so it is never "done"). The pass now obeys the same rule as
+     * the import for local files: inside the added folders, videos and companions only, never an excluded folder.
+     * Network rows are not local paths and pass untouched.
+     */
+    String scanClause(String column)
+    {
+        StringBuilder local = new StringBuilder("1");
+        if (roots != null)
+        {
+            if (roots.isEmpty())
+                local.append(" AND 0");
+            else
+            {
+                local.append(" AND (");
+                boolean first = true;
+                for (String root : roots)
+                {
+                    String literal = VideoStoreImportImpl.literalPrefix(root + "/").replace("'", "''");
+                    if (!first)
+                        local.append(" OR ");
+                    first = false;
+                    local.append(column).append(" LIKE '").append(literal).append("%' ESCAPE '\\' OR ")
+                        .append(column).append(" LIKE 'file://").append(literal).append("%' ESCAPE '\\'");
+                }
+                local.append(")");
+            }
+        }
+        local.append(typeClause(column));
+        local.append(exclusionClause(column));
+        return " AND ((" + column + " NOT LIKE '/%' AND " + column + " NOT LIKE 'file://%') OR (" + local + "))";
+    }
+
+    /** R35: which storages and folders the import reads, and why, for its diagnostics line. No file names. */
+    String describe(List<String> storages)
+    {
+        StringBuilder words = new StringBuilder(reason);
+        int read = 0;
+        for (String storage : storages)
+        {
+            int folders = foldersOn(storage).size();
+            if (folders > 0)
+                read++;
+            words.append("; ").append(storage).append(": ")
+                .append(folders == 0 ? "not read" : folders + (folders == 1 ? " folder" : " folders"));
+        }
+        words.append("; ").append(read).append(" of ").append(storages.size()).append(" storages read");
+        if (!excluded.isEmpty())
+            words.append("; ").append(excluded.size()).append(" excluded");
+        return words.toString();
     }
 
     /** "file:///storage/X/NVIDIA" and "/storage/X/NVIDIA" both give "/storage/X/NVIDIA"; network places none. */
