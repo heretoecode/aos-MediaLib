@@ -1614,6 +1614,9 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                 return false;
             if (mService != null && directory != null && ProviderDiscoveryGate.excludes(mService, directory.getUri()))
                 return false;
+            // Scanning rules (owner, 4 Dec): folders named as a ticked name are never read.
+            if (mService != null && directory != null && ScanRules.skipsFolder(mService, directory.getName()))
+                return false;
             // hidden directories are not scanned
             if (ArchosMediaFile.isHiddenFile(directory))
             {
@@ -1654,6 +1657,10 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
             mFoundFiles++;
             int fileType = getFileType(file);
             if (!isValidType(fileType))
+                return;
+            // Scanning rules: videos under the chosen size are left out (samples, trailers); subtitles keep any size.
+            if (mService != null && ArchosMediaFile.isVideoFileType(fileType)
+                && ScanRules.tooSmall(mService, file.length()))
                 return;
             if (ArchosMediaFile.isHiddenFile(file))
                 return;

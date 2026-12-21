@@ -1162,6 +1162,9 @@ public class VideoStoreImportService extends Service implements Handler.Callback
         /** P96: Supernova's own files (backups, reports, saved subtitles) and files that aren't videos start nothing. */
         @Override public void onChange(boolean selfChange, Uri uri)
         {
+            // Scanning rules: Watch this device off means a copied video waits for Scan library or the next look.
+            if (mContext != null && !ScanRules.watchesDevice(mContext))
+                return;
             if (uri != null && mContext != null && ignored(mContext, uri))
                 return;
             onChange(selfChange);

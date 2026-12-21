@@ -45,6 +45,9 @@ final class PhysicalIndexOwnership
     }
 
     /** Import replacements use an in-place write so recursive DELETE triggers cannot destroy retained user state. */
+    /** Import rows left for the next reconciliation because their id and path disagree (counted for tests). */
+    static volatile int skippedConflicts;
+
     static long upsertImported(SQLiteDatabase db, ContentValues values)
     {
         Long id = values.getAsLong("_id");
@@ -60,7 +63,13 @@ final class PhysicalIndexOwnership
             {
                 existing = row.moveToFirst();
                 if (existing && (row.getCount() != 1 || row.getLong(0) != id || !path.equals(row.getString(1))))
-                    throw new IllegalStateException("Import identity requires reconciliation before replacement");
+                {
+                    // 0.158.21 (owner's report, 7 Dec 19:56): this threw on the import worker and Android closed
+                    // the app mid-film. The row is left as it is for the next reconciliation; nothing is written.
+                    skippedConflicts++;
+                    db.setTransactionSuccessful();
+                    return -1;
+                }
             }
             long result;
             if (existing)

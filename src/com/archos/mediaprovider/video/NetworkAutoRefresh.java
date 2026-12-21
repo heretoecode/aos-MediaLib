@@ -233,6 +233,14 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
                         log.debug("onReceive: skip scan for inactive server {}", uri);
                     continue;
                 }
+                // Scanning rules (owner, 4 Dec): each connection's Look for videos; Scan library and Scan one source
+                // always look.
+                String ruleRoot = SupernovaLibraryPolicy.canonical(uri);
+                if (automatic && selected == null && ruleRoot != null && !ScanRules.connectionDue(
+                        PreferenceManager.getDefaultSharedPreferences(context), ruleRoot, System.currentTimeMillis()))
+                {
+                    continue;
+                }
                 try
                 {
                     if ("upnp".equals(uri.getScheme()))
@@ -254,6 +262,8 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
                     continue;
                 }
                 eligible.add(uri);
+                if (ruleRoot != null)
+                    ScanRules.scanned(context, ruleRoot, System.currentTimeMillis());
             }
             if (eligible.isEmpty())
             {

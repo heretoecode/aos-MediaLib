@@ -305,6 +305,27 @@ public class ArchosMediaFile {
                 fileType <= LAST_AUDIO_FILE_TYPEA));
     }
 
+    /** R20 (Supernova): every video and subtitle extension, lower case, for the local import's narrow query. */
+    public static java.util.Set<String> videoAndSubtitleExtensions() {
+        java.util.Set<String> found = new java.util.TreeSet<String>();
+        for (java.util.Map.Entry<String, MediaFileType> entry : sFileTypeMap.entrySet()) {
+            int type = entry.getValue().fileType;
+            if (isVideoFileType(type) || isSubtitleFileType(type))
+                found.add(entry.getKey().toLowerCase(java.util.Locale.ROOT));
+        }
+        return found;
+    }
+
+    /** Supernova scanning rules: the video extensions alone (Skip small files leaves subtitles alone). */
+    public static java.util.Set<String> videoExtensions() {
+        java.util.Set<String> found = new java.util.TreeSet<String>();
+        for (java.util.Map.Entry<String, MediaFileType> entry : sFileTypeMap.entrySet()) {
+            if (isVideoFileType(entry.getValue().fileType))
+                found.add(entry.getKey().toLowerCase(java.util.Locale.ROOT));
+        }
+        return found;
+    }
+
     public static boolean isVideoFileType(int fileType) {
         return fileType == FILE_TYPE_ANY_VIDEO ||
                 (fileType >= FIRST_VIDEO_FILE_TYPE &&

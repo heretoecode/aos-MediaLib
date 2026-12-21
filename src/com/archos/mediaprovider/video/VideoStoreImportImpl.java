@@ -85,6 +85,8 @@ public class VideoStoreImportImpl
     // Rows hidden longer than this are purged from files_import instead of kept forever (see #1909)
     private static final long HIDDEN_FILES_RETENTION_SECONDS = 30L * 24 * 3600;
     private static String BLACKLIST;
+    /** R20: the added local folders and excluded folders the local import keeps to; set at each import. */
+    private static volatile LocalImportScope sScope = LocalImportScope.everything();
     private static String sdCardPath = "";
 
     private final static boolean CRASH_ON_ERROR = false;
@@ -115,6 +117,8 @@ public class VideoStoreImportImpl
         for (String extPath : extPathList)
             for (String blacklistedDir : blacklistCamDirs)
                 BLACKLIST += " AND _data NOT LIKE '%" + extPath + blacklistedDir + "%'";
+        // R20: Android is asked only for videos and the files that travel with them, never every file.
+        BLACKLIST += LocalImportScope.typeClause("_data");
         if (log.isDebugEnabled())
             log.debug("VideoStoreImportImpl: BLACKLIST {}", BLACKLIST);
     }
@@ -147,6 +151,7 @@ public class VideoStoreImportImpl
     public void doFullImport()
     {
         mIsImportInterrupted = false;
+        sScope = LocalImportScope.of(mContext);
         int countStart = getLocalCount(mCr);
         if (log.isDebugEnabled())
             log.debug("doFullImport: ImportState.VIDEO.setState {}",
@@ -185,7 +190,9 @@ public class VideoStoreImportImpl
                 }
                 // External storage is available, proceed with your operation
                 // delete everything that was not replaced, ! only if it is on primary local storage !
-                String existingFiles = getRemoteIdList(mCr);
+                // R20: Supernova keeps its records and never uses this list of every MediaStore id (97,068 on the
+                // owner's Shield), so it isn't built.
+                String existingFiles = SupernovaLibraryPolicy.retainsRecords(mContext) ? "" : getRemoteIdList(mCr);
                 int del = reconciliation.removed;
                 updateVolumeHiddenStates(existingFiles);
                 int countEnd = getLocalCount(mCr);
@@ -211,6 +218,8 @@ public class VideoStoreImportImpl
             ImportState.VIDEO.setNumberOfFilesRemainingToDelete(0);
             ImportState.VIDEO.setRemainingCount(0);
             ImportState.VIDEO.setState(State.IDLE);
+            // R20: give back what SQLite held for the import (native memory stayed at 1.2 GB after the scan).
+            android.database.sqlite.SQLiteDatabase.releaseMemory();
             if (log.isDebugEnabled())
                 log.debug("doFullImport: ImportState.VIDEO.setState(State.IDLE)");
         }
@@ -219,6 +228,7 @@ public class VideoStoreImportImpl
     public void doIncrementalImport()
     {
         mIsImportInterrupted = false;
+        sScope = LocalImportScope.of(mContext);
         int countStart = getLocalCount(mCr);
         ImportState.VIDEO.setState(countStart == 0 ? State.INITIAL_IMPORT : State.REGULAR_IMPORT);
         if (log.isDebugEnabled())
@@ -249,7 +259,9 @@ public class VideoStoreImportImpl
                     reconciliation = new LocalReconciliationResult();
                     copy = copyData(mCr, maxLocal);
                 }
-                String existingFiles = getRemoteIdList(mCr);
+                // R20: Supernova keeps its records and never uses this list of every MediaStore id (97,068 on the
+                // owner's Shield), so it isn't built.
+                String existingFiles = SupernovaLibraryPolicy.retainsRecords(mContext) ? "" : getRemoteIdList(mCr);
                 int del = 0;
                 updateVolumeHiddenStates(existingFiles);
 
@@ -276,6 +288,8 @@ public class VideoStoreImportImpl
             ImportState.VIDEO.setNumberOfFilesRemainingToDelete(0);
             ImportState.VIDEO.setRemainingCount(0);
             ImportState.VIDEO.setState(State.IDLE);
+            // R20: give back what SQLite held for the import (native memory stayed at 1.2 GB after the scan).
+            android.database.sqlite.SQLiteDatabase.releaseMemory();
             if (log.isDebugEnabled())
                 log.debug("doIncrementalImport: ImportState.VIDEO.setState(State.IDLE)");
         }
@@ -298,6 +312,7 @@ public class VideoStoreImportImpl
                                         java.util.function.BooleanSupplier cancelled) throws Exception
     {
         mIsImportInterrupted = false;
+        sScope = LocalImportScope.of(mContext);
         if (cancelled.getAsBoolean())
             throw new java.io.InterruptedIOException("Local source scan stopped");
         String canonical = SupernovaLibraryPolicy.canonical(root);
@@ -558,19 +573,25 @@ public class VideoStoreImportImpl
                 snapshot.complete = false;
                 break;
             }
-            loadStorageSnapshot(cr, location, snapshot);
+            // R20: only the added folders on this storage (none: the storage isn't read at all).
+            for (String folder : sScope.foldersOn(location.path))
+            {
+                loadStorageSnapshot(cr, location, folder, snapshot);
+                if (!snapshot.complete)
+                    break;
+            }
             if (!snapshot.complete)
                 break;
         }
         return snapshot;
     }
 
-    private static void loadStorageSnapshot(ContentResolver cr, StorageLocation location,
+    private static void loadStorageSnapshot(ContentResolver cr, StorageLocation location, String folder,
                                             ReconciliationSnapshot snapshot)
     {
-        if (location == null || TextUtils.isEmpty(location.path))
+        if (location == null || TextUtils.isEmpty(location.path) || TextUtils.isEmpty(folder))
             return;
-        String storagePrefix = location.path.endsWith("/") ? location.path : location.path + "/";
+        String storagePrefix = folder.endsWith("/") ? folder : folder + "/";
         try
         {
             loadImportedIdentityPages(cr, location, storagePrefix, snapshot);
@@ -585,6 +606,8 @@ public class VideoStoreImportImpl
                 + " AND " + BaseColumns._ID + ">?";
             if (!TextUtils.isEmpty(BLACKLIST))
                 selection += BLACKLIST;
+            selection += sScope.exclusionClause(MediaColumnsDATA);
+            selection += sScope.ruleClause(MediaColumnsDATA, MediaStore.MediaColumns.SIZE);
             loadMediaStoreIdentityPages(cr, location, storagePrefix, projection, selection, snapshot);
         }
         catch (RuntimeException e)
@@ -611,7 +634,11 @@ public class VideoStoreImportImpl
             long pageLastId = lastSeenId;
             try
             {
-                String selection = MediaColumnsDATA + " LIKE ? ESCAPE '\\' AND " + BaseColumns._ID + ">?";
+                // R20: the same videos, companions and folders as the MediaStore side, so nothing outside them is
+                // judged missing.
+                String selection = MediaColumnsDATA + " LIKE ? ESCAPE '\\' AND " + BaseColumns._ID + ">?"
+                                   + LocalImportScope.typeClause(MediaColumnsDATA)
+                                   + sScope.exclusionClause(MediaColumnsDATA);
                 String[] selectionArgs = {literalPrefix(storagePrefix) + "%", String.valueOf(lastSeenId)};
                 imported = queryIdentityPage(cr, VideoStoreInternal.FILES_IMPORT, IMPORT_IDENTITY_PROJECTION, selection,
                                              selectionArgs);
