@@ -1541,6 +1541,24 @@ public class VideoOpenHelper extends DeleteOnDowngradeSQLiteOpenHelper {
             "    c.m_coll_name AS m_coll_name,\n" +
                     "    c.m_coll_sort_name AS " + VideoColumns.SCRAPER_C_SORT_NAME + ",\n");
 
+    // Expose language-independent TMDB genre ids (delimiter wrapped) through the common video view.
+    // Built via a guarded helper because String.replace() silently returns the source unchanged when
+    // the anchor is not found, which would drop the genre id columns without any error.
+    private static String withGenreIds(String source) {
+        final String anchor = "    coalesce(m_genres, s_genres) AS genres,\n" +
+                "    m_genres,\n" +
+                "    s_genres,\n";
+        final String view = source.replace(anchor, anchor +
+                "    coalesce(m_genre_ids, s_genre_ids) AS genre_ids,\n" +
+                "    m_genre_ids,\n" +
+                "    s_genre_ids,\n");
+        if (view.equals(source)) {
+            throw new IllegalStateException(
+                    "Video view genre anchor not found; genre id columns would be silently missing");
+        }
+        return view;
+    }
+
     // ------------- ---##[ Video Thumbnails     ]## ---------------------------
     public static final String VIDEOTHUMBNAIL_TABLE_NAME = "videothumbnails";
     // Identification can be cleared without deleting unselected logical pins/Collection owners.
@@ -1719,7 +1737,45 @@ public class VideoOpenHelper extends DeleteOnDowngradeSQLiteOpenHelper {
         // TODO: test if that is good for us or not.
         db.enableWriteAheadLogging();
         // turn on foreign key support used in scraper tables
-        db.execSQL("PRAGMA foreign_keys = ON");
+        db.setForeignKeyConstraintsEnabled(true);
+        ensureGenreIdExtension(db);
+    }
+
+    /**
+     * Additive extension of Supernova schema 63. NOVA's version 62 conflicts with
+     * Supernova's user collections and version 63 match isolation. Keeping 63
+     * preserves the 0.145 rollback contract: old code ignores these nullable
+     * columns and the extra view projections without a destructive downgrade.
+     */
+    private void ensureGenreIdExtension(SQLiteDatabase db) {
+        if (db.getVersion() < 63) return; // Historical migration fixtures must keep their own schema.
+        boolean movieMissing = !hasColumn(db, ScraperTables.MOVIE_TABLE_NAME, ScraperStore.Movie.GENRE_IDS);
+        boolean showMissing = !hasColumn(db, ScraperTables.SHOW_TABLE_NAME, ScraperStore.Show.GENRE_IDS);
+        boolean viewMissing = !hasColumn(db, VIDEO_VIEW_NAME, "genre_ids");
+        if (!movieMissing && !showMissing && !viewMissing) return;
+        if (db.isReadOnly()) throw new IllegalStateException("Writable media database required for genre extension");
+        db.beginTransaction();
+        try {
+            if (movieMissing) db.execSQL("ALTER TABLE " + ScraperTables.MOVIE_TABLE_NAME +
+                    " ADD COLUMN " + ScraperStore.Movie.GENRE_IDS + " TEXT");
+            if (showMissing) db.execSQL("ALTER TABLE " + ScraperTables.SHOW_TABLE_NAME +
+                    " ADD COLUMN " + ScraperStore.Show.GENRE_IDS + " TEXT");
+            ScraperTables.backfillGenreIds(db, mContext);
+            SQLiteUtils.dropView(db, VIDEO_VIEW_NAME);
+            db.execSQL(withGenreIds(CREATE_VIDEO_VIEW_V63));
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    private static boolean hasColumn(SQLiteDatabase db, String table, String column) {
+        // All identifiers are internal constants; no source/metadata strings enter this SQL.
+        try (Cursor cursor = db.rawQuery("PRAGMA table_info(" + table + ")", null)) {
+            int name = cursor.getColumnIndexOrThrow("name");
+            while (cursor.moveToNext()) if (column.equals(cursor.getString(name))) return true;
+            return false;
+        }
     }
 
     @Override

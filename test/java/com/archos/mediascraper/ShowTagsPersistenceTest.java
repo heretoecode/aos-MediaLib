@@ -55,10 +55,10 @@ public class ShowTagsPersistenceTest {
                     MatrixCursor cursor = new MatrixCursor(projection);
                     if (ScraperStore.Show.URI.ALL.equals(uri) && projection.length == 2) {
                         cursor.addRow(new Object[] { 31L, 2252L });
-                    } else if (ScraperStore.Show.URI.ALL.equals(uri) && projection.length == 10) {
+                    } else if (ScraperStore.Show.URI.ALL.equals(uri) && projection.length == 14) {
                         cursor.addRow(new Object[] {
                                 31L, null, 0f, null, null, "tt0103514", 2252L, -1L, -1L,
-                                null
+                                null, "und", "", "", "und"
                         });
                     } else if (projection.length == 1) {
                         cursor.addRow(new Object[] { 0 });
@@ -100,9 +100,9 @@ public class ShowTagsPersistenceTest {
                     String[] projection = invocation.getArgument(1);
                     MatrixCursor cursor = new MatrixCursor(projection);
                     if (insertAttempted.get() && ScraperStore.Show.URI.ALL.equals(uri)
-                            && projection.length == 10) {
+                            && projection.length == 14) {
                         cursor.addRow(new Object[] {
-                                77L, null, 0f, null, null, null, 5678L, -1L, -1L, null
+                                77L, null, 0f, null, null, null, 5678L, -1L, -1L, null, "und", "", "", "und"
                         });
                     }
                     return cursor;

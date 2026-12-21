@@ -37,7 +37,6 @@ import org.jupnp.model.types.UDADeviceType;
 import org.jupnp.model.types.UDAServiceId;
 import org.jupnp.registry.DefaultRegistryListener;
 import org.jupnp.registry.Registry;
-import org.jupnp.registry.RegistryListener;
 import org.jupnp.android.AndroidUpnpService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -321,6 +320,18 @@ public class UpnpServiceManager {
                 try {
                     mAndroidUpnpService.get().startup(); // need to start UpnpService (was not the case with cling)
                     mAndroidUpnpService.getRegistry().addListener(mRegistryListener);
+                    synchronized (UpnpServiceManager.this) {
+                        // Devices discovered before listener attachment have no add callback for us.
+                        boolean added = false;
+                        for (Device device : mAndroidUpnpService.getRegistry().getDevices()) {
+                            if (mRegistryListener.addDeviceLocked(device)) {
+                                added = true;
+                            }
+                        }
+                        if (added) {
+                            informListenersOfDeviceListUpdate(mListeners);
+                        }
+                    }
                 } catch (Exception e) {
                     log.error("onServiceConnected: failed to start UPnP service", e);
                     mState = State.ERROR;
@@ -421,7 +432,9 @@ public class UpnpServiceManager {
     /**
      * The listener to the Cling service
      */
-    final RegistryListener mRegistryListener = new DefaultRegistryListener() {
+    final DeviceRegistryListener mRegistryListener = new DeviceRegistryListener();
+
+    final class DeviceRegistryListener extends DefaultRegistryListener {
 
         @Override
         public void remoteDeviceAdded(Registry registry, RemoteDevice device)  { deviceAdded(device); }
@@ -433,41 +446,46 @@ public class UpnpServiceManager {
         public void localDeviceRemoved(Registry registry, LocalDevice device)  {  deviceRemoved(device); }
 
         private void deviceAdded(final Device device) {
+            synchronized (UpnpServiceManager.this) {
+                if (addDeviceLocked(device)) {
+                    informListenersOfDeviceListUpdate(mListeners);
+                }
+            }
+        }
+
+        private boolean addDeviceLocked(final Device device) {
             // Do not list devices with no mane, or with no content service
             String deviceName = device.getDisplayString();
-            if (deviceName == null) return;
+            if (deviceName == null) return false;
             Service service = device.findService(new UDAServiceId("ContentDirectory"));
-            if (service == null) return;
+            if (service == null) return false;
             Action action = service.getAction("Browse");
-            if (action == null) return;
+            if (action == null) return false;
 
             if (log.isDebugEnabled()) log.debug("deviceAdded: {} {} {} {}", device.getDisplayString(), device.getDetails().getFriendlyName(),
                     device.getDetails().getSerialNumber(), device.getDetails().getManufacturerDetails().getManufacturer());
             if (log.isDebugEnabled()) log.debug("deviceAdded: addDevice with hash code {}", device.hashCode());
-            synchronized (this) {
-                // Add to list
-                mDevices.put(Integer.valueOf(device.hashCode()), device);
-                // Each time a new device is found, we check if there is an on-going blocking request for this device
-                Iterator<BlockingDeviceRequest> iterator = mDeviceRequests.iterator();
-                while (iterator.hasNext()) {
-                    boolean found = iterator.next().checkIfDeviceIsFound(mDevices);
-                    if (found) {
-                        iterator.remove();
-                    }
+            // Add to list
+            mDevices.put(Integer.valueOf(device.hashCode()), device);
+            // Each time a new device is found, we check if there is an on-going blocking request for this device
+            Iterator<BlockingDeviceRequest> iterator = mDeviceRequests.iterator();
+            while (iterator.hasNext()) {
+                boolean found = iterator.next().checkIfDeviceIsFound(mDevices);
+                if (found) {
+                    iterator.remove();
                 }
             }
-            informListenersOfDeviceListUpdate(mListeners);
-
+            return true;
         }
 
         private void deviceRemoved(Device device) {
-            synchronized (this) {
-                mDevices.remove(device);
+            synchronized (UpnpServiceManager.this) {
+                mDevices.remove(Integer.valueOf(device.hashCode()));
+                informListenersOfDeviceListUpdate(mListeners);
             }
-            informListenersOfDeviceListUpdate(mListeners);
 
         }
-    };
+    }
 
     private void informListenersOfDeviceListUpdate(final List<Listener> listeners) {
         // Make a copy of the list to avoid concurrency issues

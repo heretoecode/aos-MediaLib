@@ -91,7 +91,7 @@ public class VideoStoreImportReconciliationTest {
         MatrixCursor imported = importedCursor(43L, PRIMARY + "/Movies/Missing.mkv");
         MatrixCursor media = new MatrixCursor(MEDIA_COLUMNS);
         stubQueries(resolver, imported, media);
-        when(resolver.delete(eq(VideoStoreInternal.FILES_IMPORT), eq("_id=?"),
+        when(resolver.delete(eq(VideoStoreInternal.FILES_IMPORT), eq("_id IN (?)"),
                 any(String[].class))).thenReturn(1);
 
         VideoStoreImportImpl.LocalReconciliationResult result =
@@ -99,7 +99,7 @@ public class VideoStoreImportReconciliationTest {
 
         assertEquals(0, result.updated);
         assertEquals(1, result.removed);
-        verify(resolver).delete(eq(VideoStoreInternal.FILES_IMPORT), eq("_id=?"),
+        verify(resolver).delete(eq(VideoStoreInternal.FILES_IMPORT), eq("_id IN (?)"),
                 any(String[].class));
         verify(resolver, never()).applyBatch(anyString(), any());
     }

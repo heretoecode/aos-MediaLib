@@ -63,21 +63,19 @@ public class HttpDownloadWrapper implements Closeable {
      * @throws IOException
      */
     public InputStream getInputStream(@Nullable Map<String, String> extraHeaders) throws IOException {
-        if (log.isDebugEnabled()) log.debug("getInputStream: Downloading [{}]", mUrl);
+        if (log.isDebugEnabled()) log.debug("getInputStream: starting download");
 
         if (mUrlConnection != null) {
             throw new IllegalStateException("getInputStream: Cannot call getInputStream more than once.");
         }
 
         URL url = new URL(mUrl);
-        // See https://github.com/nova-video-player/aos-AVP/issues/1154
-        // on old Android versions (before 7.0) the ssl certification check is based on the platform one that is not anymore up to date leading to problems
-        // thus let's trust image.tmdb.org to fix posters download
-        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.N_MR1) {
-            //TrustLetsEncryptCertificates.trustLetsEncryptCertificates(context);
-            TrustAllCertificates.trustAllCertificates();
-        }
         mUrlConnection = (HttpURLConnection) url.openConnection();
+        if (mUrlConnection instanceof javax.net.ssl.HttpsURLConnection) {
+            android.content.Context trustContext = com.archos.environment.ArchosUtils.getGlobalContext();
+            if (trustContext != null) com.archos.medialib.NativeTrustRoots.initialize(trustContext);
+            com.archos.medialib.NativeTrustRoots.configure((javax.net.ssl.HttpsURLConnection)mUrlConnection);
+        }
         mUrlConnection.setConnectTimeout(20000);
         mUrlConnection.setReadTimeout(40000);
         mUrlConnection.setInstanceFollowRedirects(true);

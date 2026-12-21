@@ -50,7 +50,7 @@ public class NetworkScannerServiceVideoTest {
 
     @Test
     public void duplicateQueuedRequestReleasesItsBatchSlot() throws Exception {
-        NetworkScannerServiceVideo service = new NetworkScannerServiceVideo();
+        NetworkScannerServiceVideo service = org.robolectric.Robolectric.buildService(NetworkScannerServiceVideo.class).get();
         Uri uri = Uri.parse("smb://server/share");
         queuedRequests(service).put(uri.toString(), new Object());
         long batchId = AutoScrapeService.startNetworkScanBatch(1);

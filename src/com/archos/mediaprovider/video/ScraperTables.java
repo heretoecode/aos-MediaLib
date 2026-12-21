@@ -15,9 +15,11 @@
 package com.archos.mediaprovider.video;
 
 import android.content.ContentValues;
+import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 
+import com.archos.mediascraper.GenreUtils;
 import com.archos.mediaprovider.SQLiteUtils;
 
 import org.slf4j.Logger;
@@ -1593,6 +1595,45 @@ public final class ScraperTables {
             db.execSQL(CREATE_USER_COLLECTION_ITEMS_TABLE);
             db.execSQL("CREATE INDEX idx_user_collection_item_collection ON " +
                     USER_COLLECTION_ITEMS_TABLE_NAME + "(" + ScraperStore.UserCollectionItems.COLLECTION_ID + ")");
+        }
+    }
+
+    /**
+     * Backfills movie.m_genre_ids / show.s_genre_ids from the legacy localized name columns using
+     * the reverse name->id map built from every shipped locale. Rows whose names cannot be mapped
+     * (e.g. NFO imports with custom strings) are left NULL and keep using the name fallback.
+     */
+    public static void backfillGenreIds(SQLiteDatabase db, Context context) {
+        if (context == null) {
+            return;
+        }
+        backfillGenreIdsForTable(db, context, MOVIE_TABLE_NAME,
+                ScraperStore.Movie.ID, ScraperStore.Movie.GERNES_FORMATTED,
+                ScraperStore.Movie.GENRE_IDS, false);
+        backfillGenreIdsForTable(db, context, SHOW_TABLE_NAME,
+                ScraperStore.Show.ID, ScraperStore.Show.GERNES_FORMATTED,
+                ScraperStore.Show.GENRE_IDS, true);
+    }
+
+    private static void backfillGenreIdsForTable(SQLiteDatabase db, Context context, String table,
+            String idColumn, String namesColumn, String idsColumn, boolean isShow) {
+        Cursor cursor = null;
+        try {
+            cursor = db.query(table, new String[] {idColumn, namesColumn},
+                    namesColumn + " IS NOT NULL AND " + idsColumn + " IS NULL", null, null, null, null);
+            while (cursor.moveToNext()) {
+                long rowId = cursor.getLong(0);
+                String names = cursor.getString(1);
+                String ids = GenreUtils.genreIdsFromNames(context, names, isShow);
+                if (ids != null) {
+                    db.execSQL("UPDATE " + table + " SET " + idsColumn + "=? WHERE " + idColumn + "=?",
+                            new Object[] {ids, rowId});
+                }
+            }
+        } finally {
+            if (cursor != null) {
+                cursor.close();
+            }
         }
     }
 
