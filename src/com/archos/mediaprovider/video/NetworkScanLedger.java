@@ -31,6 +31,11 @@ final class NetworkScanLedger
     static final String EXTRA_MEMBER = "scan_member_extra";
     static final long START_ACK_MS = 15_000L;
     static final long SOURCE_MS = 300_000L;
+    /**
+     * X4 (0.158): a scan waiting its turn (behind the serial executor or another scan's lease) is bounded by this, not
+     * by the source deadline; the source deadline starts once the scan holds the lease.
+     */
+    static final long QUEUE_MS = 3_600_000L;
     static ScheduledExecutorService clock = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread thread = new Thread(r, "ScanStartDeadline");
         thread.setDaemon(true);
@@ -142,14 +147,8 @@ final class NetworkScanLedger
             member.acknowledgement.cancel(false);
         try
         {
-            // Includes time waiting for the serial executor, so accepted queued work is bounded too.
-            member.sourceDeadline = clock.schedule(() -> {
-                synchronized (NetworkScanLedger.class)
-                {
-                    member.failureStage = "source_deadline";
-                    reject(member);
-                }
-            }, SOURCE_MS, TimeUnit.MILLISECONDS);
+            // Waiting for the serial executor and the scan lease is bounded by the queue deadline (X4).
+            member.sourceDeadline = deadline(member, "queue_deadline", QUEUE_MS);
         }
         catch (RuntimeException failure)
         {
@@ -157,6 +156,34 @@ final class NetworkScanLedger
             return false;
         }
         return true;
+    }
+
+    private static ScheduledFuture<?> deadline(Member member, String stage, long ms)
+    {
+        return clock.schedule(() -> {
+            synchronized (NetworkScanLedger.class)
+            {
+                member.failureStage = stage;
+                reject(member);
+            }
+        }, ms, TimeUnit.MILLISECONDS);
+    }
+
+    /** X4: the scan holds the lease, so its own source deadline starts now. */
+    static synchronized void leaseHeld(Member member)
+    {
+        if (!pending(member))
+            return;
+        if (member.sourceDeadline != null)
+            member.sourceDeadline.cancel(false);
+        try
+        {
+            member.sourceDeadline = deadline(member, "source_deadline", SOURCE_MS);
+        }
+        catch (RuntimeException failure)
+        {
+            reject(member);
+        }
     }
 
     /** Called by the executor, not by the receiver/handler that merely queued it. */

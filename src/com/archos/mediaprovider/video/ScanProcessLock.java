@@ -14,6 +14,8 @@ public final class ScanProcessLock implements AutoCloseable
 {
     private final RandomAccessFile owner;
     private final FileLock lease;
+    /** X4 (0.158): a thread that already holds the lease (a queued scan waiting its turn) may take it again. */
+    private static final ThreadLocal<int[]> HELD = ThreadLocal.withInitial(() -> new int[1]);
 
     private ScanProcessLock(RandomAccessFile owner, FileLock lease)
     {
@@ -23,6 +25,15 @@ public final class ScanProcessLock implements AutoCloseable
 
     public static ScanProcessLock acquire(File file, BooleanSupplier cancelled) throws IOException
     {
+        if (cancelled.getAsBoolean())
+        {
+            throw new InterruptedIOException("Scan lock wait cancelled");
+        }
+        if (HELD.get()[0] > 0)
+        {
+            HELD.get()[0]++;
+            return new ScanProcessLock(null, null);
+        }
         RandomAccessFile owner = new RandomAccessFile(file, "rw");
         boolean acquired = false;
         try
@@ -46,6 +57,7 @@ public final class ScanProcessLock implements AutoCloseable
                 if (lease != null)
                 {
                     acquired = true;
+                    HELD.get()[0] = 1;
                     return new ScanProcessLock(owner, lease);
                 }
                 try
@@ -70,6 +82,11 @@ public final class ScanProcessLock implements AutoCloseable
 
     @Override public void close() throws IOException
     {
+        HELD.get()[0] = Math.max(0, HELD.get()[0] - 1);
+        if (lease == null)
+        {
+            return;
+        }
         try
         {
             lease.release();

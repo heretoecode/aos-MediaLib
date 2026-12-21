@@ -570,8 +570,15 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                     mScanExecutor.execute(() -> {
                         mScanThread = Thread.currentThread();
                         boolean followUp = false;
-                        try (ScanIoScope io = new ScanIoScope(NetworkScanLedger.SOURCE_MS, TimeUnit.MILLISECONDS))
+                        // X4 (0.158): wait for the scan lease first, so a queued scan waits its turn instead of
+                        // spending its five minutes on the wait; its IO scope and source deadline start after.
+                        try (ScanProcessLock turn = ScanProcessLock.acquire(
+                                 new java.io.File(getFilesDir(), "supernova-scan.lock"),
+                                 () -> mClosing || member != null && !NetworkScanLedger.pending(member));
+                             ScanIoScope io = new ScanIoScope(NetworkScanLedger.SOURCE_MS, TimeUnit.MILLISECONDS))
                         {
+                            if (member != null)
+                                NetworkScanLedger.leaseHeld(member);
                             if (mClosing)
                             {
                                 NetworkScanLedger.reject(member);
@@ -594,6 +601,11 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                         catch (java.util.concurrent.CancellationException cancelled)
                         {
                             NetworkScanLedger.finish(member, true, false);
+                        }
+                        catch (java.io.IOException waited)
+                        {
+                            // Cancelled or closed while waiting its turn.
+                            NetworkScanLedger.reject(member);
                         }
                         finally
                         {
