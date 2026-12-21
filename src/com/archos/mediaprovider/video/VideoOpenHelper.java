@@ -24,7 +24,7 @@ import android.provider.MediaStore.Files.FileColumns;
 import com.archos.mediaprovider.ArchosMediaCommon;
 import com.archos.mediaprovider.CustomCursorFactory;
 import com.archos.mediaprovider.SQLiteUtils;
-import com.archos.mediaprovider.DeleteOnDowngradeSQLiteOpenHelper;
+import android.database.sqlite.SQLiteOpenHelper;
 import com.archos.mediaprovider.video.VideoStore.MediaColumns;
 import com.archos.mediaprovider.video.VideoStore.Video.VideoColumns;
 import com.archos.mediascraper.ScraperImage;
@@ -41,14 +41,14 @@ import java.util.regex.Pattern;
 /**
  * Creates the video database
  */
-public class VideoOpenHelper extends DeleteOnDowngradeSQLiteOpenHelper {
+public class VideoOpenHelper extends SQLiteOpenHelper {
     private static final Logger log = LoggerFactory.getLogger(VideoOpenHelper.class);
 
     // that is what onCreate creates
     private static final int DATABASE_CREATE_VERSION = 36; // initial version for v1.0 of nova (archos was 10)
     // that is the current version
-    private static final int DATABASE_VERSION = 63;
-    private static final String DATABASE_NAME = "media.db";
+    private static final int DATABASE_VERSION = 64;
+    private static final String DATABASE_NAME = "media-v64.db";
 
     // (Integer.MAX_VALUE / 2) rounded to human readable form
     /* package */ static final long SCANNED_ID_OFFSET = ArchosMediaCommon.SCANNED_ID_OFFSET;
@@ -1712,6 +1712,7 @@ public class VideoOpenHelper extends DeleteOnDowngradeSQLiteOpenHelper {
 
     private final Context mContext;
     private final int mTargetVersion;
+    private final String mDatabaseName;
 
     public VideoOpenHelper(Context context) {
         this(context, DATABASE_NAME, DATABASE_VERSION);
@@ -1721,6 +1722,33 @@ public class VideoOpenHelper extends DeleteOnDowngradeSQLiteOpenHelper {
         super(context, name, new CustomCursorFactory(), version);
         mContext = context;
         mTargetVersion = version;
+        mDatabaseName = name;
+    }
+
+    private void prepareVersionedStore()
+    {
+        if (!DATABASE_NAME.equals(mDatabaseName))
+            return;
+        try
+        {
+            MediaDatabaseUpgrade.prepare(mContext, DATABASE_NAME, DATABASE_VERSION);
+        }
+        catch (java.io.IOException failure)
+        {
+            throw new android.database.sqlite.SQLiteException("Could not prepare the versioned media store", failure);
+        }
+    }
+
+    @Override public synchronized SQLiteDatabase getWritableDatabase()
+    {
+        prepareVersionedStore();
+        return super.getWritableDatabase();
+    }
+
+    @Override public synchronized SQLiteDatabase getReadableDatabase()
+    {
+        prepareVersionedStore();
+        return super.getReadableDatabase();
     }
 
     /**
@@ -1739,6 +1767,90 @@ public class VideoOpenHelper extends DeleteOnDowngradeSQLiteOpenHelper {
         // turn on foreign key support used in scraper tables
         db.setForeignKeyConstraintsEnabled(true);
         ensureGenreIdExtension(db);
+        ensurePersonalVideoExtension(db);
+        ensurePhysicalOwnershipExtension(db);
+    }
+
+    private void ensurePhysicalOwnershipExtension(SQLiteDatabase db)
+    {
+        if (db.getVersion() < 64)
+            return;
+        installPhysicalOwnershipExtension(db);
+    }
+
+    private void installPhysicalOwnershipExtension(SQLiteDatabase db)
+    {
+        try (Cursor trigger = db.rawQuery("SELECT sql FROM sqlite_master WHERE name='after_insert_files_import'", null))
+        {
+            if (trigger.moveToFirst() && trigger.getString(0).contains("coalesce(_id,"))
+                return;
+        }
+        db.beginTransaction();
+        try
+        {
+            String imported = CREATE_FILES_IMPORT_TRIGGER_INSERT_V21.replace("\n_id = NEW._id ,",
+                "\n_id = " + stablePublicId("NEW._id") + " ,");
+            String scanned = CREATE_FILES_SCANNED_TRIGGER_INSERT_V32.replace(
+                "_id = (NEW._id + " + SCANNED_ID_OFFSET + "),",
+                "_id = " + stablePublicId("NEW._id + " + SCANNED_ID_OFFSET) + ",");
+            db.execSQL("DROP TRIGGER IF EXISTS after_insert_files_import");
+            db.execSQL("DROP TRIGGER IF EXISTS after_insert_files_scanned");
+            db.execSQL("DROP TRIGGER IF EXISTS after_update_files_import");
+            db.execSQL(imported);
+            db.execSQL(scanned);
+            db.execSQL(CREATE_FILES_IMPORT_TRIGGER_UPDATE_V21.replace("WHERE _id = OLD._id",
+                                                                    "WHERE remote_id = OLD._id"));
+            db.setTransactionSuccessful();
+        }
+        finally
+        {
+            db.endTransaction();
+        }
+    }
+
+    private static String stablePublicId(String nativeId)
+    {
+        return "coalesce(_id,CASE WHEN EXISTS(SELECT 1 FROM files AS occupied WHERE occupied._id=(" + nativeId +
+            ")) THEN (SELECT CASE WHEN ifnull(max(_id),0)>=1999999999 " +
+            "THEN RAISE(ABORT,'Library identity range exhausted') ELSE ifnull(max(_id),0)+1 END " +
+            "FROM files WHERE _id<2000000000) ELSE (" + nativeId + ") END)";
+    }
+
+    private void ensurePersonalVideoExtension(SQLiteDatabase db)
+    {
+        if (db.getVersion() < 64)
+            return;
+        installPersonalVideoExtension(db);
+    }
+
+    private void installPersonalVideoExtension(SQLiteDatabase db)
+    {
+        boolean missing = !hasColumn(db, FILES_TABLE_NAME, PersonalVideoActions.COLUMN);
+        boolean revisionMissing = !hasColumn(db, FILES_TABLE_NAME, PersonalVideoActions.REVISION);
+        if (!missing && !revisionMissing && hasColumn(db, VIDEO_VIEW_NAME, PersonalVideoActions.COLUMN))
+            return;
+        if (db.isReadOnly())
+            throw new IllegalStateException("Writable media database required for personal-video extension");
+        db.beginTransaction();
+        try
+        {
+            if (missing)
+                db.execSQL("ALTER TABLE files ADD COLUMN " + PersonalVideoActions.COLUMN + " INTEGER NOT NULL DEFAULT 0");
+            if (revisionMissing)
+                db.execSQL("ALTER TABLE files ADD COLUMN " + PersonalVideoActions.REVISION +
+                           " INTEGER NOT NULL DEFAULT 0");
+            SQLiteUtils.dropView(db, VIDEO_VIEW_NAME);
+            String view = withGenreIds(CREATE_VIDEO_VIEW_V63);
+            String anchor = "    Archos_hiddenByUser,\n";
+            if (!view.contains(anchor))
+                throw new IllegalStateException("Personal-video view anchor unavailable");
+            db.execSQL(view.replace(anchor, anchor + "    " + PersonalVideoActions.COLUMN + ",\n"));
+            db.setTransactionSuccessful();
+        }
+        finally
+        {
+            db.endTransaction();
+        }
     }
 
     /**
@@ -1748,7 +1860,11 @@ public class VideoOpenHelper extends DeleteOnDowngradeSQLiteOpenHelper {
      * columns and the extra view projections without a destructive downgrade.
      */
     private void ensureGenreIdExtension(SQLiteDatabase db) {
-        if (db.getVersion() < 63) return; // Historical migration fixtures must keep their own schema.
+        ensureGenreIdExtension(db, false);
+    }
+
+    private void ensureGenreIdExtension(SQLiteDatabase db, boolean migrating) {
+        if (!migrating && db.getVersion() < 63) return; // Historical fixtures retain their own schema.
         boolean movieMissing = !hasColumn(db, ScraperTables.MOVIE_TABLE_NAME, ScraperStore.Movie.GENRE_IDS);
         boolean showMissing = !hasColumn(db, ScraperTables.SHOW_TABLE_NAME, ScraperStore.Show.GENRE_IDS);
         boolean viewMissing = !hasColumn(db, VIDEO_VIEW_NAME, "genre_ids");
@@ -1861,8 +1977,7 @@ public class VideoOpenHelper extends DeleteOnDowngradeSQLiteOpenHelper {
         if (log.isDebugEnabled()) log.debug("onUpgrade: upgrading Database from {} to {}", oldVersion, newVersion);
         if (oldVersion < DATABASE_CREATE_VERSION) {
             if (log.isDebugEnabled()) log.debug("onUpgrade: upgrade not supported for version {}, recreating the database.", oldVersion);
-            // triggers database deletion
-            deleteDatabase();
+            throw new android.database.sqlite.SQLiteException("Unsupported media schema; original retained");
         }
         if (oldVersion < 37 && newVersion >= 37) {
             SQLiteUtils.dropView(db, VIDEO_VIEW_NAME);
@@ -2054,6 +2169,11 @@ public class VideoOpenHelper extends DeleteOnDowngradeSQLiteOpenHelper {
             SQLiteUtils.dropView(db, VIDEO_VIEW_NAME);
             db.execSQL(CREATE_VIDEO_VIEW_V63);
         }
+        if (oldVersion < 64 && newVersion >= 64) {
+            ensureGenreIdExtension(db, true);
+            installPersonalVideoExtension(db);
+            installPhysicalOwnershipExtension(db);
+        }
     }
 
     /**
@@ -2238,7 +2358,16 @@ public class VideoOpenHelper extends DeleteOnDowngradeSQLiteOpenHelper {
      * @param context
      * @return the SQL DB file
      */
+    /** Worker-only on the first upgrade: creates a verified copy while retaining the older APK's store. */
     static public File getDatabaseFile(Context context) {
+        try
+        {
+            MediaDatabaseUpgrade.prepare(context, DATABASE_NAME, DATABASE_VERSION);
+        }
+        catch (java.io.IOException failure)
+        {
+            throw new android.database.sqlite.SQLiteException("Could not prepare the versioned media store", failure);
+        }
         return context.getDatabasePath(DATABASE_NAME);
     }
 }

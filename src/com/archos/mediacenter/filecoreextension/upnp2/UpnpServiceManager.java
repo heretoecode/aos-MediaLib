@@ -77,6 +77,16 @@ public class UpnpServiceManager {
      */
     private static final int SERVER_SEARCH_PERIOD_MS = 5*60*1000; // try 5 minutes for now
     private static UpnpServiceManager singleton = null;
+    private static Class<? extends NovaUpnpService> serviceClass = NovaUpnpService.class;
+
+    /** Private process only, before any manager is created. Never retarget a live/shared service. */
+    public static synchronized void useOwnedProcessService(Class<? extends NovaUpnpService> owned)
+    {
+        if (singleton != null)
+            throw new IllegalStateException("UPnP process already has an owner");
+        serviceClass = java.util.Objects.requireNonNull(owned);
+    }
+
 
     private enum State {
         NOT_RUNNING,
@@ -225,7 +235,7 @@ public class UpnpServiceManager {
      */
     public void start() {
         if (mState == State.NOT_RUNNING || mState == State.ERROR) {
-            boolean result = mContext.bindService(new Intent(mContext, NovaUpnpService.class), mServiceConnection, Context.BIND_AUTO_CREATE);
+            boolean result = mContext.bindService(new Intent(mContext, serviceClass), mServiceConnection, Context.BIND_AUTO_CREATE);
             if (result) {
                 mState = State.STARTING;
                 if (log.isDebugEnabled()) log.debug("State STARTING");

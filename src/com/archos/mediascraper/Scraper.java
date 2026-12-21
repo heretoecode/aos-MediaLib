@@ -83,9 +83,12 @@ public class Scraper {
             if (log.isDebugEnabled()) log.debug("getMatches: skipScraping set for {}, not querying", info.getFile());
             return new ScrapeSearchResult(null, !info.isTvShow(), ScrapeStatus.NOT_FOUND, null);
         }
-        if (info.isTvShow())
-            return mShowScraper.getMatches2(info, maxItems);
-        return mMovieScraper.getMatches2(info, maxItems);
+        ScrapeSearchResult result = info.isTvShow() ? mShowScraper.getMatches2(info, maxItems)
+                                                   : mMovieScraper.getMatches2(info, maxItems);
+        if (info.getOriginalUri() != null)
+            com.archos.mediaprovider.video.LibraryHealthEvidence.recordMatches(
+                mContext, info.getOriginalUri().toString(), result, maxItems);
+        return result;
     }
 
     /**

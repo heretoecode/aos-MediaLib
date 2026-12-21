@@ -540,6 +540,54 @@ public class AvosMediaPlayer implements IMediaPlayer
 
     public native int getRelativePosition();
 
+    public static final int MEDIA_INFO_SEEK_PICTURE_READY = 10005;
+    public static final int MEDIA_INFO_SEEK_PICTURE_FAILED = 10006;
+
+    /** True only when the matching native/JNI ABI admitted this token. Old archives safely use legacy seekTo. */
+    public boolean seekToTracked(int position, int token)
+    {
+        try
+        {
+            return nativeSeekToTracked(position, token);
+        }
+        catch (UnsatisfiedLinkError unsupported)
+        {
+            return false;
+        }
+    }
+
+    private native boolean nativeSeekToTracked(int position, int token);
+
+    /** Nonblocking native snapshot, or null for an old archive, busy lifecycle or unsupported backend. */
+    public long[] frameMetrics()
+    {
+        try
+        {
+            return nativeFrameMetrics();
+        }
+        catch (UnsatisfiedLinkError | IllegalStateException unavailable)
+        {
+            return null;
+        }
+    }
+
+    /** Explicitly selected decoder only after native initialization; null when the platform chooses its name. */
+    public String initializedDecoder()
+    {
+        try
+        {
+            return nativeInitializedDecoder();
+        }
+        catch (UnsatisfiedLinkError | IllegalStateException unavailable)
+        {
+            return null;
+        }
+    }
+
+    private native long[] nativeFrameMetrics();
+    private native String nativeInitializedDecoder();
+
+
     public native void seekTo(int pos);
 
     public boolean setStartTime(int pos)

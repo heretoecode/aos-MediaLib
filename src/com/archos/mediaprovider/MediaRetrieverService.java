@@ -49,6 +49,10 @@ public class MediaRetrieverService extends Service {
             MediaRetrieverService service = mServiceRef.get();
             if (service != null) {
                 if (msg.what == TIMEOUT_MSG) {
+                    String path = service.activePath;
+                    if (path != null)
+                        com.archos.mediaprovider.video.LibraryHealthEvidence.readFailure(
+                            service, path, new java.util.concurrent.TimeoutException());
                     Runtime.getRuntime().exit(-1);
                 }
             }
@@ -83,16 +87,26 @@ public class MediaRetrieverService extends Service {
         return mBinder;
     }
 
-    public MediaMetadata getMetadata(String path) {
+    private volatile String activePath;
+
+    public synchronized MediaMetadata getMetadata(String path) {
+        activePath = path;
         mHandler.sendEmptyMessageDelayed(0, TIMEOUT_MS);
         IMediaMetadataRetriever retriever = MediaFactory.createMetadataRetriever(this);
         try {
             retriever.setDataSource(path);
-            return retriever.getMediaMetadata();
+            MediaMetadata metadata = retriever.getMediaMetadata();
+            if (metadata == null)
+                com.archos.mediaprovider.video.LibraryHealthEvidence.readFailure(this, path, null);
+            else
+                com.archos.mediaprovider.video.LibraryHealthEvidence.clear(this, path,
+                    com.archos.mediaprovider.video.LibraryHealthEvidence.Kind.COULD_NOT_READ);
+            return metadata;
         } catch (Throwable t) {
-            // something failed, return null instead
+            com.archos.mediaprovider.video.LibraryHealthEvidence.readFailure(this, path, t);
             return null;
         } finally {
+            activePath = null;
             mHandler.removeMessages(0);
             try {
                 retriever.release();

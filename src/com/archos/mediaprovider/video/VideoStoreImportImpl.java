@@ -280,6 +280,110 @@ public class VideoStoreImportImpl
         }
     }
 
+    public record SourceResult(long checked, long added, long removed, long updated)
+    {
+    }
+
+    public interface SourceProgress
+    {
+        void accept(long checked, long total, long added, long removed, long updated);
+    }
+
+    private java.util.function.LongConsumer scopedProgress;
+    private long scopedChecked;
+
+    /** Registered local source only; the existing native importer owns all physical/public row mutations. */
+    public SourceResult doScopedImport(Uri root, SourceProgress progress,
+                                        java.util.function.BooleanSupplier cancelled) throws Exception
+    {
+        mIsImportInterrupted = false;
+        if (cancelled.getAsBoolean())
+            throw new java.io.InterruptedIOException("Local source scan stopped");
+        String canonical = SupernovaLibraryPolicy.canonical(root);
+        Set<String> configured = androidx.preference.PreferenceManager.getDefaultSharedPreferences(mContext)
+            .getStringSet("supernova_library_roots", java.util.Collections.emptySet());
+        if (!LocalSourceScan.registered(configured, root) || !canonical.startsWith("file:"))
+            throw new IllegalArgumentException("Local source is not registered");
+        try (ScanProcessLock lock = ScanProcessLock.acquire(
+                 new File(mContext.getFilesDir(), "supernova-scan.lock"), VideoStoreImportImpl::previewImportInterrupted))
+        {
+            ImportState.VIDEO.setState(State.REGULAR_IMPORT);
+            try
+            {
+                String path = Uri.parse(canonical).getPath();
+                if (!new File(path).isDirectory())
+                    throw new java.io.IOException("Local source is no longer mounted");
+                Integer storage = null;
+                boolean primary = false;
+                for (StorageLocation mounted : getMountedStorageLocations())
+                    if (path.equals(mounted.path) || path.startsWith(mounted.path + "/"))
+                    {
+                        storage = mounted.storageId;
+                        primary = mounted.primary;
+                    }
+                ReconciliationSnapshot snapshot = loadMountedStorageSnapshot(mCr,
+                    java.util.List.of(new StorageLocation(path, storage, primary)));
+                if (!snapshot.complete)
+                    throw new java.io.IOException("Local source inventory did not complete");
+                if (previewImportInterrupted())
+                    throw new java.io.InterruptedIOException("Local source scan stopped");
+                if (!new File(path).isDirectory())
+                    throw new java.io.IOException("Local source disappeared during inventory");
+                rejectOutsideOwnership(mCr, snapshot);
+                LocalReconciliationResult reconciled = reconcileStorageSnapshot(mCr, snapshot, mContext);
+                Set<Long> newIds = new java.util.HashSet<>(snapshot.mediaStoreIds);
+                newIds.removeAll(snapshot.importedById.keySet());
+                int expected = newIds.size();
+                int added = copySnapshotData(mCr, snapshot, null);
+                if (added < expected)
+                    throw new java.io.IOException("Local source import did not complete");
+                long total = snapshot.mediaStoreIds.size();
+                progress.accept(0, total, added, reconciled.removed, reconciled.updated);
+                scopedChecked = 0;
+                scopedProgress = checked -> progress.accept(Math.min(checked, total), total, added,
+                                                            reconciled.removed, reconciled.updated);
+                doScan(mCr, mContext, mBlackList, path);
+                if (previewImportInterrupted())
+                    throw new java.io.InterruptedIOException("Local source scan stopped");
+                return new SourceResult(total, added, reconciled.removed, reconciled.updated);
+            }
+            finally
+            {
+                scopedProgress = null;
+                ImportState.VIDEO.setDeleting(false);
+                ImportState.VIDEO.setRemainingCount(0);
+                ImportState.VIDEO.setNumberOfFilesRemainingToDelete(0);
+                ImportState.VIDEO.setState(State.IDLE);
+            }
+        }
+    }
+
+    private static void rejectOutsideOwnership(ContentResolver resolver, ReconciliationSnapshot snapshot)
+        throws java.io.IOException
+    {
+        List<Long> added = new ArrayList<>(snapshot.mediaStoreIds);
+        added.removeAll(snapshot.importedById.keySet());
+        for (int offset = 0; offset < added.size(); offset += 100)
+        {
+            List<Long> batch = added.subList(offset, Math.min(offset + 100, added.size()));
+            StringBuilder placeholders = new StringBuilder();
+            String[] ids = new String[batch.size()];
+            for (int i = 0; i < batch.size(); i++)
+            {
+                if (i > 0)
+                    placeholders.append(',');
+                placeholders.append('?');
+                ids[i] = String.valueOf(batch.get(i));
+            }
+            try (Cursor row = resolver.query(VideoStoreInternal.FILES_IMPORT, new String[] {BaseColumns._ID},
+                                              BaseColumns._ID + " IN (" + placeholders + ")", ids, null))
+            {
+                if (row == null || row.moveToFirst())
+                    throw new java.io.IOException("Local source identity belongs to another import scope");
+            }
+        }
+    }
+
     static final class LocalReconciliationResult
     {
         int updated;
@@ -476,7 +580,7 @@ public class VideoStoreImportImpl
                 Build.VERSION.SDK_INT > Build.VERSION_CODES.O ? FILES_PROJECTION_AP : FILES_PROJECTION_BP;
             String selection =
                 (Build.VERSION.SDK_INT > Build.VERSION_CODES.O ? NOT_NETWORKINDEXED_AP : NOT_NETWORKINDEXED_BP) +
-                " AND " + MediaColumnsDATA + " LIKE ?"
+                " AND " + MediaColumnsDATA + " LIKE ? ESCAPE '\\'"
                 + " AND " + BaseColumns._ID + ">?";
             if (!TextUtils.isEmpty(BLACKLIST))
                 selection += BLACKLIST;
@@ -506,8 +610,8 @@ public class VideoStoreImportImpl
             long pageLastId = lastSeenId;
             try
             {
-                String selection = MediaColumnsDATA + " LIKE ? AND " + BaseColumns._ID + ">?";
-                String[] selectionArgs = {storagePrefix + "%", String.valueOf(lastSeenId)};
+                String selection = MediaColumnsDATA + " LIKE ? ESCAPE '\\' AND " + BaseColumns._ID + ">?";
+                String[] selectionArgs = {literalPrefix(storagePrefix) + "%", String.valueOf(lastSeenId)};
                 imported = queryIdentityPage(cr, VideoStoreInternal.FILES_IMPORT, IMPORT_IDENTITY_PROJECTION, selection,
                                              selectionArgs);
                 if (imported == null)
@@ -568,7 +672,7 @@ public class VideoStoreImportImpl
             long pageLastId = lastSeenId;
             try
             {
-                String[] selectionArgs = {storagePrefix + "%", String.valueOf(lastSeenId)};
+                String[] selectionArgs = {literalPrefix(storagePrefix) + "%", String.valueOf(lastSeenId)};
                 mediaStore = CustomCursor.wrap(queryIdentityPage(cr, MediaStore.Files.getContentUri("external"),
                                                                  projection, selection, selectionArgs));
                 if (mediaStore == null)
@@ -761,7 +865,8 @@ public class VideoStoreImportImpl
                 try
                 {
                     cr.applyBatch(VideoStore.AUTHORITY,
-                                  buildChangedIdRemapOperations(source, destination, repairDuplicate));
+                                  buildChangedIdRemapOperations(source, destination, repairDuplicate,
+                            PhysicalIndexOwnership.publicId(cr, source.id, source.path)));
                     remappedSourceIds.add(source.id);
                     snapshot.importedIds.remove(source.id);
                     snapshot.importedIds.add(destination.id);
@@ -796,7 +901,8 @@ public class VideoStoreImportImpl
                 boolean present = new File(identity.path).exists();
                 if (location != null && new File(location.path).canRead())
                 {
-                    SupernovaLibraryPolicy.availability(context, identity.id, Uri.fromFile(new File(identity.path)),
+                    SupernovaLibraryPolicy.availability(context, PhysicalIndexOwnership.publicId(cr, identity.id, identity.path),
+                                                        Uri.fromFile(new File(identity.path)),
                                                         !present);
                     SupernovaLibraryPolicy.sourceAvailable(context, Uri.fromFile(new File(location.path)), true);
                 }
@@ -998,6 +1104,7 @@ public class VideoStoreImportImpl
         + "AND ifnull(Archos_favorite_track,0)=0 "
         + "AND ifnull(Archos_traktSeen,0)=0 AND ifnull(Archos_traktLibrary,0)=0 "
         + "AND ifnull(Archos_traktResume,0)=0 AND ifnull(Archos_hiddenByUser,0)=0 "
+        + "AND ifnull(Supernova_personalVideo,0)=0 "
         + "AND ifnull(Archos_title,'')='' "
         + "AND NOT EXISTS (SELECT 1 FROM movie WHERE video_id=files.remote_id) "
         + "AND NOT EXISTS (SELECT 1 FROM episode WHERE video_id=files.remote_id)";
@@ -1027,6 +1134,13 @@ public class VideoStoreImportImpl
     static ArrayList<ContentProviderOperation>
     buildChangedIdRemapOperations(ImportIdentity source, MediaStoreIdentity destination, boolean repairDuplicate)
     {
+        return buildChangedIdRemapOperations(source, destination, repairDuplicate, source.id);
+    }
+
+    private static ArrayList<ContentProviderOperation> buildChangedIdRemapOperations(
+        ImportIdentity source, MediaStoreIdentity destination, boolean repairDuplicate, long publicId)
+    {
+        long targetId = publicId == source.id ? destination.id : publicId;
         ArrayList<ContentProviderOperation> operations = new ArrayList<>();
 
         if (repairDuplicate)
@@ -1043,22 +1157,22 @@ public class VideoStoreImportImpl
         }
 
         ContentValues fileValues = new ContentValues(destination.values);
-        fileValues.put(BaseColumns._ID, destination.id);
+        fileValues.put(BaseColumns._ID, targetId);
         fileValues.put("remote_id", destination.id);
         fileValues.put(VideoStoreInternal.KEY_IMPORT_RECONCILE_ID, true);
         operations.add(
             ContentProviderOperation.newUpdate(VideoStoreInternal.FILES)
                 .withSelection(BaseColumns._ID + "=? AND remote_id=? AND " + MediaColumnsDATA + "=?",
-                               new String[] {String.valueOf(source.id), String.valueOf(source.id), source.path})
+                               new String[] {String.valueOf(publicId), String.valueOf(source.id), source.path})
                 .withValues(fileValues)
                 .withExpectedCount(1)
                 .build());
 
         ContentValues thumbnailValues = new ContentValues();
-        thumbnailValues.put("video_id", destination.id);
+        thumbnailValues.put("video_id", targetId);
         operations.add(
             ContentProviderOperation.newUpdate(VideoStoreInternal.getRawUri(VideoOpenHelper.VIDEOTHUMBNAIL_TABLE_NAME))
-                .withSelection("video_id=?", new String[] {String.valueOf(source.id)})
+                .withSelection("video_id=?", new String[] {String.valueOf(publicId)})
                 .withValues(thumbnailValues)
                 .build());
 
@@ -1091,6 +1205,11 @@ public class VideoStoreImportImpl
         return reconcileStorageSnapshot(cr, snapshot);
     }
 
+    static String literalPrefix(String path)
+    {
+        return path.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+
     static boolean isStoragePath(String storagePrefix, String path)
     {
         return path != null && path.startsWith(storagePrefix);
@@ -1098,7 +1217,7 @@ public class VideoStoreImportImpl
 
     private static final String[] ID_DATA_PROJ =
         new String[] {BaseColumns._ID, MediaColumnsDATA, VideoColumns.ARCHOS_MEDIA_SCRAPER_ID};
-    private static final String UPDATE_WHERE = "remote_id=?";
+    private static final String UPDATE_WHERE = "_id=?";
     /** scans every file in cursor and update database, also closes cursor */
     private void handleScanCursor(Cursor c, ContentResolver cr, Context context, Blacklist blacklist)
     {
@@ -1133,6 +1252,8 @@ public class VideoStoreImportImpl
             {
                 count++;
                 PreviewLocalImportTrace.checked();
+                if (scopedProgress != null)
+                    scopedProgress.accept(++scopedChecked);
                 ImportState.VIDEO.setRemainingCount(remaining--);
                 if (log.isDebugEnabled())
                     log.debug("handleScanCursor: ImportState.VIDEO.setRemainingCount {} count {}", remaining, count);
@@ -1209,7 +1330,8 @@ public class VideoStoreImportImpl
                 if (CHECK_NFO)
                 {
                     // .nfo auto-parsing
-                    if (job.mRetrieve && scraperID <= 0)
+                    if (job.mRetrieve && scraperID <= 0 &&
+                        !PersonalVideoActions.isPersonal(context, parseLong(job.mId, -1)))
                     {
                         Uri videoFile = job.mPath;
                         if (videoFile != null)
@@ -1351,6 +1473,19 @@ public class VideoStoreImportImpl
     /** executes metadata scan of files defined by Uri */
     public void doScan(Uri what)
     {
+        try (ScanProcessLock lock = ScanProcessLock.acquire(new File(mContext.getFilesDir(), "supernova-scan.lock"),
+                                                           VideoStoreImportImpl::previewImportInterrupted))
+        {
+            doScanOwned(what);
+        }
+        catch (java.io.IOException unavailable)
+        {
+            throw new IllegalStateException("Local file scan ownership unavailable", unavailable);
+        }
+    }
+
+    private void doScanOwned(Uri what)
+    {
         // TODO MARC only works with local storage does not work with FileEditor editor =
         // FileEditorFactoryWithUpnp.getFileEditorForUrl(what, null);
         // TODO MARC this makes fail the associate sub on remote storage
@@ -1384,14 +1519,22 @@ public class VideoStoreImportImpl
     private static final String DIRECTORY_NEEDS_SCAN =
         "scan_state < (select date_modified from files as files_parent where files_parent._id = files.parent)";
     private static final String WHERE_UNSCANNED = "scan_state >= 0 AND (" + SELF_NEEDS_SCAN + " OR " +
-                                                  DIRECTORY_NEEDS_SCAN + ") AND _id < " +
-                                                  VideoOpenHelper.SCANNED_ID_OFFSET;
+                                                  DIRECTORY_NEEDS_SCAN + ") AND EXISTS (SELECT 1 FROM files_import AS owner "
+        + "WHERE owner._id=files.remote_id AND owner._data=files._data)";
     /** executes metadata scan of every unscanned file */
     private void doScan(ContentResolver cr, Context context, Blacklist blacklist)
     {
+        mIsImportInterrupted = false;
+        doScan(cr, context, blacklist, null);
+    }
+
+    private void doScan(ContentResolver cr, Context context, Blacklist blacklist, String source)
+    {
+        String scope = source == null ? "" : " AND _data LIKE ? ESCAPE '\\'";
+        String[] arguments = source == null ? null :
+            new String[] {literalPrefix(source.endsWith("/") ? source : source + "/") + "%"};
         if (log.isDebugEnabled())
             log.debug("doScan: Scanning Metadata all unscanned files");
-        mIsImportInterrupted = false;
         Cursor c = null;
         int cursorCount = 0;
         long afterId = -1;
@@ -1405,8 +1548,8 @@ public class VideoStoreImportImpl
                 { // API>30 requires bundle to LIMIT
                     final Bundle bundle = new Bundle();
                     bundle.putString(ContentResolver.QUERY_ARG_SQL_SELECTION,
-                                     WHERE_UNSCANNED + " AND _id > " + afterId);
-                    bundle.putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, null);
+                                     WHERE_UNSCANNED + scope + " AND _id > " + afterId);
+                    bundle.putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arguments);
                     bundle.putStringArray(ContentResolver.QUERY_ARG_SORT_COLUMNS, new String[] {BaseColumns._ID});
                     bundle.putInt(ContentResolver.QUERY_ARG_SORT_DIRECTION,
                                   ContentResolver.QUERY_SORT_DIRECTION_ASCENDING);
@@ -1418,8 +1561,8 @@ public class VideoStoreImportImpl
                 }
                 else
                 {
-                    c = cr.query(VideoStoreInternal.FILES, ID_DATA_PROJ, WHERE_UNSCANNED + " AND _id > " + afterId,
-                                 null, BaseColumns._ID + " ASC LIMIT " + WINDOW_SIZE);
+                    c = cr.query(VideoStoreInternal.FILES, ID_DATA_PROJ, WHERE_UNSCANNED + scope + " AND _id > " + afterId,
+                                 arguments, BaseColumns._ID + " ASC LIMIT " + WINDOW_SIZE);
                 }
                 if (c != null)
                     cursorCount = c.getCount();
@@ -1456,6 +1599,8 @@ public class VideoStoreImportImpl
             {
                 log.error("SQLException or IllegalStateException", e);
                 PreviewLocalImportTrace.problem("doScan", e);
+                if (source != null)
+                    throw e;
                 if (CRASH_ON_ERROR)
                     throw new RuntimeException(e);
                 break;

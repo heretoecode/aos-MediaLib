@@ -1253,9 +1253,10 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
                                                 log.trace("startScraping: NFO tags.save ID={}", ID);
                                             if (Thread.currentThread().isInterrupted())
                                                 return;
-                                            long savedId = tags.save(AutoScrapeService.this, ID);
+                                            long savedId = com.archos.mediaprovider.video.PersonalVideoActions.saveIfMatchable(
+                                                AutoScrapeService.this, ID, tags);
                                             DeleteFileCallback.DO_NOT_DELETE.clear();
-                                            if (savedId < 0)
+                                            if (savedId < 0 && savedId != -2)
                                             {
                                                 log.warn("startScraping: NFO save failed for ID {}", ID);
                                                 persistenceFailed = true;
@@ -1427,9 +1428,18 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
                                         //Save the tags to the database.
                                         if (Thread.currentThread().isInterrupted())
                                             return;
-                                        long savedId = result.tag.save(AutoScrapeService.this, ID);
-                                        if (savedId != -1)
+                                        long savedId = com.archos.mediaprovider.video.PersonalVideoActions.saveIfMatchable(
+                                            AutoScrapeService.this, ID, result.tag);
+                                        if (savedId == -2)
                                         {
+                                            notScraped = false;
+                                            noScrapeError = true;
+                                        }
+                                        else if (savedId != -1)
+                                        {
+                                            com.archos.mediaprovider.video.LibraryHealthEvidence.clear(
+                                                AutoScrapeService.this, fileUri.toString(),
+                                                com.archos.mediaprovider.video.LibraryHealthEvidence.Kind.NOT_MATCHED);
                                             DeleteFileCallback.DO_NOT_DELETE.clear();
                                             // result exists thus scraped and no error for now
                                             notScraped = false;
@@ -1739,6 +1749,7 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
     }
 
     private static final String WHERE_BASE =
+        com.archos.mediaprovider.video.PersonalVideoActions.VISIBLE + " AND " +
         VideoStore.Video.VideoColumns.ARCHOS_HIDE_FILE + "=0 AND " + VideoStore.MediaColumns.DATA + " NOT LIKE ?";
     // Never-scraped files only. Deliberately excludes both the legacy/user-opt-out value (-1,
     // written by DbUtils.deleteScraperInfo()/VideoDetailsFragment.deleteScraperInfo() when the user
@@ -1776,6 +1787,14 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
 
     private String getWhereClause(int scrapStatusParam)
     {
+        try
+        {
+            com.archos.mediaprovider.video.PersonalVideoActions.reconcilePending(this);
+        }
+        catch (Exception unavailable)
+        {
+            throw new IllegalStateException("Personal-file policy could not be loaded", unavailable);
+        }
         switch (scrapStatusParam)
         {
         case PARAM_NOT_SCRAPED:

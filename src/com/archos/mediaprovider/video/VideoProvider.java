@@ -462,7 +462,8 @@ public class VideoProvider extends ContentProvider implements DefaultLifecycleOb
         // insert into our custom files tables.
         if (match == RAW) {
             String table = FileUtils.getName(uri);
-            long rowId = db.insert(table, null, values);
+            long rowId = VideoOpenHelper.FILES_IMPORT_TABLE_NAME.equals(table)
+                ? PhysicalIndexOwnership.upsertImported(db, values) : db.insert(table, null, values);
             if (rowId > 0) {
                 Uri result = ContentUris.withAppendedId(uri, rowId);
                 if (!db.inTransaction()) {

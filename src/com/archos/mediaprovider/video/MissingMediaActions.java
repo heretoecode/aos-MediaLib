@@ -53,7 +53,10 @@ public final class MissingMediaActions
     public static boolean relinkAcrossSources(Context context, StoredFile expected, Uri oldRoot, Uri newRoot,
                                               String replacement) throws IOException
     {
-        if (expected.size < 0 || oldRoot == null || newRoot == null || replacement == null)
+        if (oldRoot == null)
+            oldRoot = Uri.parse(expected.path).buildUpon().path(Uri.parse(expected.path).getPath()
+                .replaceFirst("/[^/]*$", "")).build();
+        if (expected.size < 0 || newRoot == null || replacement == null)
             throw new IOException("File identity is unavailable");
         if (!SupernovaLibraryPolicy.contains(SupernovaLibraryPolicy.canonical(oldRoot),
                                              SupernovaLibraryPolicy.canonical(Uri.parse(expected.path))) ||
@@ -61,12 +64,6 @@ public final class MissingMediaActions
                                              SupernovaLibraryPolicy.canonical(Uri.parse(replacement))) ||
             !name(expected.path).equals(name(replacement)))
             throw new IOException("Replacement is outside the selected sources");
-        String oldScheme = Uri.parse(expected.path).getScheme();
-        String newScheme = Uri.parse(replacement).getScheme();
-        boolean oldLocal = oldScheme == null || oldScheme.equals("file") || oldScheme.equals("content");
-        boolean newLocal = newScheme == null || newScheme.equals("file") || newScheme.equals("content");
-        if (oldLocal != newLocal)
-            throw new IOException("Replacement needs a different physical index owner");
         return mutate(context, expected, replacement);
     }
 
@@ -83,7 +80,11 @@ public final class MissingMediaActions
                                          () -> Thread.currentThread().isInterrupted());
              VideoOpenHelper helper = new VideoOpenHelper(context))
         {
-            changed = change(helper.getWritableDatabase(), expected, replacement);
+            ContentValues local = replacement != null && PhysicalIndexOwnership.local(replacement) &&
+                !PhysicalIndexOwnership.local(expected.path)
+                ? PhysicalIndexOwnership.localDestination(context.getContentResolver(), replacement, expected.size)
+                : null;
+            changed = change(helper.getWritableDatabase(), expected, replacement, local);
         }
         if (changed)
         {
@@ -99,6 +100,12 @@ public final class MissingMediaActions
 
     static boolean change(SQLiteDatabase database, StoredFile expected, String replacement) throws IOException
     {
+        return change(database, expected, replacement, null);
+    }
+
+    static boolean change(SQLiteDatabase database, StoredFile expected, String replacement, ContentValues local)
+        throws IOException
+    {
         database.beginTransaction();
         try
         {
@@ -112,9 +119,14 @@ public final class MissingMediaActions
                     return false;
                 remote = row.getLong(0);
             }
-            boolean scanned = expected.id >= VideoOpenHelper.SCANNED_ID_OFFSET;
-            if (remote != expected.id)
-                throw new IOException("Library identity changed");
+            boolean scanned = remote >= VideoOpenHelper.SCANNED_ID_OFFSET;
+            if (replacement != null && scanned == PhysicalIndexOwnership.local(replacement))
+            {
+                boolean moved = PhysicalIndexOwnership.move(database, expected, remote, replacement, local);
+                if (moved)
+                    database.setTransactionSuccessful();
+                return moved;
+            }
             long raw = scanned ? remote - VideoOpenHelper.SCANNED_ID_OFFSET : remote;
             String table = scanned ? "files_scanned" : "files_import";
             String[] physical = expected.size < 0 ? new String[] {"" + raw, expected.path}

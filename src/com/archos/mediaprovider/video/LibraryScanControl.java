@@ -11,6 +11,7 @@ public final class LibraryScanControl
     public static void stop(Context context)
     {
         NetworkScanLedger.cancelAll();
+        LocalSourceScan.stop();
         ScanMetadataHandoff.cancelPending(context);
         try
         {

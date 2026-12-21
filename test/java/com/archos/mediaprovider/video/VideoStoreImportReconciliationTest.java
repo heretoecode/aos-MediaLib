@@ -334,7 +334,7 @@ public class VideoStoreImportReconciliationTest {
         assertTrue(snapshot.complete);
         assertEquals(Collections.singleton(42L), snapshot.importedIds);
         verify(resolver).query(eq(VideoStoreInternal.FILES_IMPORT), any(String[].class),
-                eq("_data LIKE ? AND _id>?"),
+                eq("_data LIKE ? ESCAPE '\\' AND _id>?"),
                 eq(new String[] { removable + "/%", "-1" }),
                 eq("_id ASC LIMIT 2500"));
     }

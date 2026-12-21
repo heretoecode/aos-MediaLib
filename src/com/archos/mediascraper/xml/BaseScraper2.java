@@ -95,6 +95,9 @@ public abstract class BaseScraper2 {
         }
         ScrapeDetailResult result = null;
         ScrapeSearchResult searchResult = getMatches2(info, 1);
+        if (info.getOriginalUri() != null)
+            com.archos.mediaprovider.video.LibraryHealthEvidence.recordMatches(
+                mContext, info.getOriginalUri().toString(), searchResult, 1);
         if (searchResult.isOkay()) {
             if (info.isTvShow()) {
                 if (log.isDebugEnabled()) log.debug("search: tv show");

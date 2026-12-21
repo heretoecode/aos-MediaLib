@@ -80,6 +80,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
     private static final int MESSAGE_REMOVE_FILE = 5;
     private static final int MESSAGE_HIDE_VOLUME = 6;
     private static final int MESSAGE_VOLUME_MOUNTED = 7;
+    private static final int MESSAGE_IMPORT_SOURCE = 8;
 
     // handler.arg1 contains startId or this
     private static final int DONT_KILL_SELF = -1;
@@ -443,6 +444,12 @@ public class VideoStoreImportService extends Service implements Handler.Callback
                 Message m = mHandler.obtainMessage(MESSAGE_KILL, startId, flags);
                 mHandler.sendMessageDelayed(m, 1000);
             }
+            else if (LocalSourceScan.ACTION.equals(action))
+            {
+                Message message = mHandler.obtainMessage(MESSAGE_IMPORT_SOURCE, startId, flags,
+                                                         intent.getStringExtra("source_batch"));
+                message.sendToTarget();
+            }
             else if (ArchosMediaIntent.ACTION_VIDEO_SCANNER_IMPORT_INCR.equals(action))
             {
                 if (log.isDebugEnabled())
@@ -596,6 +603,11 @@ public class VideoStoreImportService extends Service implements Handler.Callback
                 if (log.isDebugEnabled())
                     log.debug("handleMessage: MESSAGE_KILL: do not stopSelf");
             }
+            break;
+        case MESSAGE_IMPORT_SOURCE:
+            LocalSourceScan.run(this, mImporter, (String)msg.obj);
+            if (!mCleanupCalled)
+                mHandler.obtainMessage(MESSAGE_KILL, DONT_KILL_SELF, msg.arg2).sendToTarget();
             break;
         case MESSAGE_IMPORT_INCR:
             // Incremental import: runs while user may be active (bookmarks, watched state).
@@ -1129,6 +1141,11 @@ public class VideoStoreImportService extends Service implements Handler.Callback
         {
             if (log.isDebugEnabled())
                 log.debug("onChange");
+            if (LocalSourceScan.active())
+            {
+                ImportState.VIDEO.setDirty(true);
+                return;
+            }
             // to avoid sending message to dead thread because mHandlerThread is no more, need to relaunch the service
             // so that it is recreated in onCreate
             // happens really often

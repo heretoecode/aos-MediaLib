@@ -957,6 +957,13 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
     static void previewScanEvent(android.content.Context context, Uri root, String phase, String batch, int total,
                                  int checked, int added, int updated, int removed)
     {
+        previewSourceEvent(context, root, phase, batch, total, checked,
+                           "complete".equals(phase) ? checked : -1, added, updated, removed);
+    }
+
+    static void previewSourceEvent(android.content.Context context, Uri root, String phase, String batch, int sources,
+                                   long checked, long total, long added, long updated, long removed)
+    {
         try
         {
             java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
@@ -969,11 +976,11 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
             event.putExtra("phase", phase)
                 .putExtra("source_id", id.toString())
                 .putExtra("checked", checked)
-                .putExtra("total", "complete".equals(phase) ? checked : -1)
+                .putExtra("total", total)
                 .putExtra("added", added)
                 .putExtra("updated", updated)
                 .putExtra("removed", removed)
-                .putExtra("sources_total", total)
+                .putExtra("sources_total", sources)
                 .putExtra("batch_id", batch)
                 .putExtra("source_location", (root.getHost() == null ? "" : root.getHost()) +
                                                  (root.getPath() == null ? "" : root.getPath()));
@@ -2432,7 +2439,9 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
     }
 
     private static final String WHERE_FILE = VideoStore.MediaColumns.DATA + "=?";
-    private static final String[] PROJECT_ID = {BaseColumns._ID, VideoStore.Video.VideoColumns.ARCHOS_MEDIA_SCRAPER_ID};
+    private static final String[] PROJECT_ID = {
+        BaseColumns._ID, VideoStore.Video.VideoColumns.ARCHOS_MEDIA_SCRAPER_ID, PersonalVideoActions.COLUMN
+    };
     private static boolean hasScraperInfo(Uri video, ContentResolver cr)
     {
         boolean result = false;
@@ -2443,7 +2452,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
             if (c.moveToFirst())
             {
                 // if ScraperID > 0
-                if (c.getInt(1) > 0)
+                if (c.getInt(1) > 0 || c.getInt(2) != 0)
                     result = true;
             }
             c.close();
