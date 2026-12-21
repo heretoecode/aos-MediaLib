@@ -65,6 +65,7 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
     // Note: cleared as soon as delayed scan broadcasts are queued, not when the scans complete,
     // so it does not protect against overlapping scan batches — that is pre-existing behaviour.
     private static final AtomicBoolean sRescanInProgress = new AtomicBoolean(false);
+    private static final String REQUEST_SOURCE = "supernova_scan_single_source";
     private static final String REQUEST_GENERATION = "supernova_scan_request_generation";
     private static final java.util.concurrent.ExecutorService PREPARATION =
         java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
@@ -171,6 +172,9 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
         // Use getRescanUris() which opens a local DatabaseHelper, copies results, and closes:
         // avoids touching the singleton ShortcutDbAdapter.VIDEO mDb from a background thread.
         List<Uri> toUpdate = traversalRoots(context, ShortcutDbAdapter.VIDEO.getRescanUris(context));
+        String selected = intent.getStringExtra(REQUEST_SOURCE);
+        if (selected != null)
+            toUpdate = selectSource(toUpdate, Uri.parse(selected));
         for (Uri uri : toUpdate)
         {
             if (log.isDebugEnabled())
@@ -374,7 +378,7 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
         List<Uri> result = new ArrayList<>();
         for (Uri root : roots)
         {
-            if (!ProviderDiscoveryGate.excludes(context, root))
+            if (!ProviderDiscoveryGate.excludes(context, root) && !SavedConnectionRemoval.pending(context, root))
                 result.add(root);
         }
         return result;
@@ -389,6 +393,31 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
         intent.putExtra(REQUEST_GENERATION, NetworkScanLedger.generation());
         intent.setPackage(ArchosUtils.getGlobalContext().getPackageName());
         context.sendBroadcast(intent);
+    }
+
+    /** Main-thread safe: selects one registered network source without changing the saved source list. */
+    public static void forceRescan(Context context, Uri source)
+    {
+        if (source == null || !SupernovaLibraryPolicy.configured(context))
+            return;
+        Intent request = new Intent(context, NetworkAutoRefresh.class)
+            .setAction(ACTION_FORCE_RESCAN_INDEXED_FOLDERS)
+            .setPackage(context.getPackageName())
+            .putExtra(REQUEST_GENERATION, NetworkScanLedger.generation())
+            .putExtra(REQUEST_SOURCE, source.toString());
+        context.sendBroadcast(request);
+    }
+
+    static List<Uri> selectSource(List<Uri> registered, Uri selected)
+    {
+        String key = SupernovaLibraryPolicy.canonical(selected);
+        List<Uri> result = new ArrayList<>();
+        for (Uri root : registered)
+        {
+            if (SupernovaLibraryPolicy.canonical(root).equals(key))
+                result.add(root);
+        }
+        return result;
     }
 
     public static int getLastError(Context context)
