@@ -298,6 +298,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if(!SupernovaLibraryPolicy.configured(this)){stopForeground(true);stopSelf(startId);return START_NOT_STICKY;}
         // intents delivered here
         if (log.isDebugEnabled()) log.debug("onStartCommand:{} flags:{} startId:{} getAction {}", intent, flags, startId, ((intent != null) ? intent.getAction() : "null"));
         

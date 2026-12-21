@@ -272,6 +272,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
     @SuppressWarnings("deprecation") // ACTION_MEDIA_SCANNER_SCAN_FILE reused as internal IPC action string
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if(!SupernovaLibraryPolicy.configured(this)){ImportState.VIDEO.setState(ImportState.State.IDLE);stopForeground(true);stopSelf(startId);return START_NOT_STICKY;}
         // intents are delivered here.
         if (log.isDebugEnabled()) log.debug("onStartCommand:{} flags:{} startId:{} getAction {}", intent, flags, startId, ((intent != null) ? intent.getAction() : "null"));
         ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.onStartCommand", "created notification + startService " + NOTIFICATION_ID + " notification null? " + (n == null));
@@ -508,6 +509,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
     /** starts import, fullMode decides which import implementation is used */
     private boolean previewImportAttempted;
     private void doImport(boolean fullMode) {
+        if(!SupernovaLibraryPolicy.configured(this))return;
         PreviewLocalImportTrace.begin(this, fullMode);
         previewImportAttempted = false;
         boolean returned = false;

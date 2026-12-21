@@ -10,6 +10,22 @@ import java.util.*;
 public final class SupernovaLibraryPolicy {
     public static final String HEALTH="supernova_library_health_v1";
     public static boolean retainsRecords(Context c){return c!=null&&"app.supernova.player".equals(c.getPackageName());}
+    public static boolean configured(Context c){return !retainsRecords(c)||PreferenceManager.getDefaultSharedPreferences(c).getBoolean("supernova_onboarding_complete",false);}
+    /** Upgrade-only inventory migration, on the caller's worker; fresh empty inventory stays gated. */
+    public static void initialiseSetup(Context context){
+        if(!retainsRecords(context))return;
+        SharedPreferences p=PreferenceManager.getDefaultSharedPreferences(context);
+        if(p.contains("supernova_onboarding_complete"))return;
+        Set<String> roots=new LinkedHashSet<>(p.getStringSet("supernova_library_roots",Collections.emptySet()));
+        for(Uri root:historicalLocalRoots(context))roots.add(canonical(root));
+        try(android.database.Cursor cursor=context.getContentResolver().query(VideoStoreInternal.FILES_IMPORT,new String[]{VideoStore.MediaColumns.DATA},null,null,null)){
+            if(cursor==null)throw new IllegalStateException("Existing library inventory could not be read");
+            boolean priorInventory=cursor.moveToFirst();
+            if(cursor!=null&&priorInventory)do{String path=cursor.getString(0);if(path==null)continue;Uri location=Uri.parse(path);if(location.getScheme()!=null&&!"file".equalsIgnoreCase(location.getScheme())){List<String> segments=new ArrayList<>(location.getPathSegments());if(!segments.isEmpty())segments.remove(segments.size()-1);roots.add(canonical(location.buildUpon().path("/"+android.text.TextUtils.join("/",segments)).build()));}}while(cursor.moveToNext());
+            p.edit().putStringSet("supernova_library_roots",roots).putBoolean("supernova_library_policy_initialized",true)
+                .putBoolean("supernova_onboarding_complete",priorInventory||!roots.isEmpty()).commit();
+        }
+    }
     public static String canonical(Uri uri){
         List<String> segments=new ArrayList<>();for(String segment:uri.getPathSegments()){
             if(segment.equals(".")||segment.isEmpty())continue;
@@ -41,6 +57,7 @@ public final class SupernovaLibraryPolicy {
     }
     public static boolean excluded(Context c,Uri uri){
         if(!retainsRecords(c)||uri==null)return false;
+        if(!configured(c))return true;
         SharedPreferences p=PreferenceManager.getDefaultSharedPreferences(c);String key=canonical(uri);
         for(String excluded:p.getStringSet("supernova_library_exclusions",Collections.emptySet()))if(contains(excluded,key))return true;
         if(p.getBoolean("supernova_library_policy_initialized",false)){

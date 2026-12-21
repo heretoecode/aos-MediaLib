@@ -199,6 +199,7 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
     }
 
     public static boolean requestService(Context context) {
+        if(!com.archos.mediaprovider.video.SupernovaLibraryPolicy.configured(context))return false;
         if (log.isDebugEnabled()) log.debug("startService in foreground");
         mContext = context.getApplicationContext();
         try {
@@ -214,6 +215,7 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
     }
 
     private static boolean requestServiceAfterNetworkScan(Context context) {
+        if(!com.archos.mediaprovider.video.SupernovaLibraryPolicy.configured(context))return false;
         if (log.isDebugEnabled()) log.debug("startServiceAfterNetworkScan - forced start after network scan");
         mContext = context.getApplicationContext();
         Intent intent = new Intent(context, AutoScrapeService.class);
@@ -434,6 +436,7 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if(!com.archos.mediaprovider.video.SupernovaLibraryPolicy.configured(this)){stopForeground(true);stopSelf(startId);return START_NOT_STICKY;}
         try {
             super.onStartCommand(intent, flags, startId);
             if (log.isDebugEnabled()) log.debug("onStartCommand");

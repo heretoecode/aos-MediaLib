@@ -1111,15 +1111,15 @@ public class Trakt {
     }
 
     public static boolean isTraktV1Enabled(Context context, SharedPreferences pref) {
-        return getUserFromPreferences(pref)!=null;
+        return pref.getBoolean("supernova_integration_trakt",true)&&getUserFromPreferences(pref)!=null;
     }
 
     public static boolean isTraktV2Enabled(Context context, SharedPreferences pref) {
-        return getAccessTokenFromPreferences(pref)!=null;
+        return pref.getBoolean("supernova_integration_trakt",true)&&getAccessTokenFromPreferences(pref)!=null;
     }
 
     public static boolean isLiveScrobblingEnabled(SharedPreferences pref) {
-        return pref.getBoolean(KEY_TRAKT_LIVE_SCROBBLING, true);
+        return pref.getBoolean("supernova_integration_trakt",true)&&pref.getBoolean(KEY_TRAKT_LIVE_SCROBBLING, true);
     }
 
     public static int getFlagSyncPreference(SharedPreferences preferences) {

@@ -170,7 +170,9 @@ public class VideoProvider extends ContentProvider implements DefaultLifecycleOb
         if (log.isDebugEnabled()) log.debug("onCreate");
         final Context context = getContext();
 
-        ProcessLifecycleOwner.get().getLifecycle().addObserver(this);
+        Runnable observeProcess=()->ProcessLifecycleOwner.get().getLifecycle().addObserver(this);
+        if(android.os.Looper.myLooper()==android.os.Looper.getMainLooper())observeProcess.run();
+        else new Handler(android.os.Looper.getMainLooper()).post(observeProcess);
 
         mImageThumbFolder = context.getDir(IMAGE_THUMB_FOLDER_NAME, Context.MODE_PRIVATE).getPath();
 

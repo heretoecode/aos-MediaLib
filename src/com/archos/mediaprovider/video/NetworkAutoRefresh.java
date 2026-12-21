@@ -286,6 +286,7 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
     }
 
     public static void forceRescan(Context context){
+        if(!SupernovaLibraryPolicy.configured(context))return;
         Intent intent = new Intent(context, NetworkAutoRefresh.class);
         intent.setAction(ACTION_FORCE_RESCAN_INDEXED_FOLDERS);
         intent.setPackage(ArchosUtils.getGlobalContext().getPackageName());
