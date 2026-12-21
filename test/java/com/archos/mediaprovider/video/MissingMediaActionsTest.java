@@ -146,4 +146,28 @@ public class MissingMediaActionsTest
         assertFalse(health.contains("media:44"));
         assertFalse(health.contains("missing_since:44"));
     }
+    @Test public void crossSourceRelinkPreservesViewingStateAndRejectsAnUnownedTargetRoot() throws Exception
+    {
+        row(2000000044L, "smb://old/Films/Old.mkv");
+        assertTrue(MissingMediaActions.change(database,
+            new MissingMediaActions.StoredFile(2000000044L, "smb://old/Films/Old.mkv", 123),
+            "webdavs://new/Movies/Old.mkv"));
+        preserved(2000000044L, "webdavs://new/Movies/Old.mkv");
+        assertThrows(java.io.IOException.class, () -> MissingMediaActions.relinkAcrossSources(
+            RuntimeEnvironment.getApplication(),
+            new MissingMediaActions.StoredFile(2000000044L, "smb://old/Films/Old.mkv", 123),
+            android.net.Uri.parse("smb://old/Films"), android.net.Uri.parse("webdavs://different/Movies"),
+            "webdavs://new/Movies/Old.mkv"));
+        preserved(2000000044L, "webdavs://new/Movies/Old.mkv");
+    }
+
+    @Test public void crossingLocalAndNetworkIndexOwnershipIsRejectedWithoutMutation()
+    {
+        assertThrows(java.io.IOException.class, () -> MissingMediaActions.relinkAcrossSources(
+            RuntimeEnvironment.getApplication(),
+            new MissingMediaActions.StoredFile(2000000044L, "smb://old/Films/Old.mkv", 123),
+            android.net.Uri.parse("smb://old/Films"), android.net.Uri.parse("file:///storage/drive"),
+            "file:///storage/drive/Old.mkv"));
+    }
+
 }
