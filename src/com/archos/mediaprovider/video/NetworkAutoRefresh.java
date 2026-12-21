@@ -94,8 +94,9 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
         {
             //reset alarm on boot
             int startingTime =
-                PreferenceManager.getDefaultSharedPreferences(context).getInt(AUTO_RESCAN_STARTING_TIME_PREF, -1);
-            int periode = PreferenceManager.getDefaultSharedPreferences(context).getInt(AUTO_RESCAN_PERIOD, -1);
+                PreferenceManager.getDefaultSharedPreferences(context).getInt(AUTO_RESCAN_STARTING_TIME_PREF, 0);
+            int periode = PreferenceManager.getDefaultSharedPreferences(context).getInt(AUTO_RESCAN_PERIOD,
+                                                                                        ScanSchedulePolicy.HOUR_MS);
             if (startingTime != -1 && periode > 0)
             {
                 NetworkScannerUtil.scheduleNewRescan(context, startingTime, periode, false);
@@ -149,7 +150,7 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
         /*
             do not scan if auto scan and already scan lately (for example on restart of device) or if already scanning
          */
-        if (((pref.getInt(AUTO_RESCAN_PERIOD, 0) <= 0) &&
+        if (((pref.getInt(AUTO_RESCAN_PERIOD, ScanSchedulePolicy.HOUR_MS) <= 0) &&
              !intent.getAction().equals(ACTION_FORCE_RESCAN_INDEXED_FOLDERS)) ||
             com.archos.mediaprovider.video.NetworkScannerServiceVideo.isScannerAlive()
             // A batch may be counted but not yet "alive" during the initial delayed-broadcast
@@ -161,7 +162,7 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
             String S = sdf.format(dt);
             if (log.isDebugEnabled())
                 log.debug("onReceive: skipping rescan : {} period = {} is scanning ? {}", S,
-                          pref.getInt(AUTO_RESCAN_PERIOD, 0),
+                          pref.getInt(AUTO_RESCAN_PERIOD, ScanSchedulePolicy.HOUR_MS),
                           String.valueOf(com.archos.mediaprovider.video.NetworkScannerReceiver.isScannerWorking()));
             return;
         }
@@ -277,9 +278,6 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
                             NetworkScanLedger.reject(member);
                         }
                     }
-
-                    if (scanCount > 0)
-                        pref.edit().putLong(AUTO_RESCAN_LAST_SCAN, System.currentTimeMillis()).apply();
 
                     // Do not start AutoScrapeService here: the scans were only just queued and
                     // have not run yet. Starting now scrapes against the not-yet-updated database
@@ -399,7 +397,8 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
     }
     public static boolean autoRescanAtStart(Context context)
     {
-        return PreferenceManager.getDefaultSharedPreferences(context).getBoolean(AUTO_RESCAN_ON_APP_RESTART, false);
+        return ScanSchedulePolicy.dueOnOpen(PreferenceManager.getDefaultSharedPreferences(context),
+                                            System.currentTimeMillis());
     }
     public static void setAutoRescanAtStart(Context context, boolean autoRescanAtStart)
     {
@@ -411,7 +410,8 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
 
     public static int getRescanPeriod(Context context)
     {
-        return PreferenceManager.getDefaultSharedPreferences(context).getInt(AUTO_RESCAN_PERIOD, 0);
+        return PreferenceManager.getDefaultSharedPreferences(context).getInt(AUTO_RESCAN_PERIOD,
+                                                                             ScanSchedulePolicy.HOUR_MS);
     }
 
     @Override public void onStart(@NonNull LifecycleOwner owner)

@@ -150,6 +150,8 @@ public final class PreviewLocalImportTrace
             return;
         try
         {
+            if (returned && !interrupted && !t.partial)
+                ScanSchedulePolicy.completed(t.context);
             t.emit(interrupted ? "cancelled" : !returned ? "failed" : t.partial ? "partial" : "complete");
         }
         finally

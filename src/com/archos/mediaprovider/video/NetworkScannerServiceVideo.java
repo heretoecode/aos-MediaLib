@@ -931,6 +931,8 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
             com.archos.mediascraper.AutoScrapeService.handleNetworkScanCompletionWithResult(context, completion);
         if (completion.completedBatch)
         {
+            if (!completion.batchHadError && completion.batchHadSuccess)
+                ScanSchedulePolicy.completed(context);
             if (completion.batchHadError || !completion.batchHadSuccess)
             {
                 ScanFailure.record("batch_completion", new java.io.IOException("One or more sources failed"));
