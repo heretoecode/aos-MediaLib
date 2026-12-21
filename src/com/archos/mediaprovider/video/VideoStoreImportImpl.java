@@ -860,11 +860,11 @@ public class VideoStoreImportImpl
                              remaining);
                 }
                 ImportState.VIDEO.setNumberOfFilesRemainingToDelete(remaining);
+                String path =
+                    batch.isEmpty() ? candidates.get(candidates.size() - 1).path : batch.get(batch.size() - 1).path;
                 PreviewLocalImportTrace.source(path);
                 if (context instanceof VideoStoreImportService)
                 {
-                    String path =
-                        batch.isEmpty() ? candidates.get(candidates.size() - 1).path : batch.get(batch.size() - 1).path;
                     ((VideoStoreImportService)context).updateDeleteNotification(remaining, path);
                 }
             }
@@ -2176,7 +2176,7 @@ public class VideoStoreImportImpl
                 purged += deleted;
                 remaining -= deleted;
                 ImportState.VIDEO.setNumberOfFilesRemainingToDelete(remaining);
-                PreviewLocalImportTrace.source(path);
+                PreviewLocalImportTrace.source(storagePath);
                 if (context instanceof VideoStoreImportService)
                 {
                     ((VideoStoreImportService)context).updateDeleteNotification(remaining, storagePath);
