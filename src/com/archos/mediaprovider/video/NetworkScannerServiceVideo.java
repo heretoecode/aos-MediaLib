@@ -86,7 +86,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 @SuppressLint("LongLogTag")
-public class NetworkScannerServiceVideo extends Service implements Handler.Callback, DefaultLifecycleObserver {
+public class NetworkScannerServiceVideo extends Service implements Handler.Callback, DefaultLifecycleObserver
+{
     /*
         explanation about upnp indexing behaviour
         a movie Dumbo.mkv is in /Video/All Videos/ and /Video/Movies/Folder1 and Video/Movies/Folder2
@@ -102,7 +103,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
 
     private static final boolean SCAN_MEDIA_ONLY = true;
 
-    private static final int RECURSION_LIMIT =  15;
+    private static final int RECURSION_LIMIT = 15;
 
     // handler message ids
     private static final int MESSAGE_KILL = 1;
@@ -117,7 +118,8 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
     private HandlerThread mHandlerThread;
     private final Object mDummy = new Object();
     private final ConcurrentHashMap<String, Object> mScanRequests = new ConcurrentHashMap<String, Object>(4, 0.75f, 2);
-    private final ConcurrentHashMap<String, Object> mUnScanRequests = new ConcurrentHashMap<String, Object>(4, 0.75f, 2);
+    private final ConcurrentHashMap<String, Object> mUnScanRequests =
+        new ConcurrentHashMap<String, Object>(4, 0.75f, 2);
     private Blacklist mBlacklist;
     private static volatile boolean sIsScannerAlive;
     private volatile boolean mClosing;
@@ -138,129 +140,173 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
     private static volatile int sRemainingDeletes = 0;
     private static volatile boolean sIsDeleting = false;
     private Thread mScanThread;
-    private final java.util.concurrent.ExecutorService mScanExecutor=java.util.concurrent.Executors.newSingleThreadExecutor();
-    private final java.util.Set<String> mFollowUpScans=ConcurrentHashMap.newKeySet();
+    private final java.util.concurrent.ExecutorService mScanExecutor =
+        java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final java.util.Set<String> mFollowUpScans = ConcurrentHashMap.newKeySet();
     private Thread mRemoveFilesThread;
 
-    public static int getFilesFoundCount() {
+    public static int getFilesFoundCount()
+    {
         return sFilesFoundCount;
     }
 
-    public static int getRemainingDeletesCount() {
+    public static int getRemainingDeletesCount()
+    {
         return sRemainingDeletes;
     }
 
-    public static boolean isDeleting() {
+    public static boolean isDeleting()
+    {
         return sIsDeleting;
     }
 
-    public static boolean startIfHandles(Context context, Intent broadcast) {
-        if (log.isDebugEnabled()) log.debug("startIfHandles");
-        if (broadcast.hasExtra(NetworkScanLedger.EXTRA_MEMBER)
-                && !NetworkScanLedger.pending(NetworkScanLedger.from(broadcast))) return true;
-        if (!broadcast.hasExtra(NetworkScanLedger.EXTRA_MEMBER) && NetworkScanLedger.ownsBatch(
-                broadcast.getLongExtra(EXTRA_SCAN_BATCH_ID, 0L))) return true;
+    public static boolean startIfHandles(Context context, Intent broadcast)
+    {
+        if (log.isDebugEnabled())
+            log.debug("startIfHandles");
+        if (broadcast.hasExtra(NetworkScanLedger.EXTRA_MEMBER) &&
+            !NetworkScanLedger.pending(NetworkScanLedger.from(broadcast)))
+            return true;
+        if (!broadcast.hasExtra(NetworkScanLedger.EXTRA_MEMBER) &&
+            NetworkScanLedger.ownsBatch(broadcast.getLongExtra(EXTRA_SCAN_BATCH_ID, 0L)))
+            return true;
         String action = broadcast.getAction();
         Uri data = broadcast.getData();
-        if ((ArchosMediaIntent.isVideoScanIntent(action) || ArchosMediaIntent.isVideoRemoveIntent(action))
-                && willBeScanned(data)) {
-            if (log.isDebugEnabled()) log.debug("startIfHandles is true: sending intent to NetworkScannerServiceVideo");
+        if ((ArchosMediaIntent.isVideoScanIntent(action) || ArchosMediaIntent.isVideoRemoveIntent(action)) &&
+            willBeScanned(data))
+        {
+            if (log.isDebugEnabled())
+                log.debug("startIfHandles is true: sending intent to NetworkScannerServiceVideo");
             Intent serviceIntent = new Intent(context, NetworkScannerServiceVideo.class);
             serviceIntent.setAction(action);
             serviceIntent.setData(data);
             // Set identifier to avoid StrictMode UnsafeIntentLaunchViolation
-            if (data != null && Build.VERSION.SDK_INT >= 29) { // setIdentifier added in API 29
+            if (data != null && Build.VERSION.SDK_INT >= 29)
+            { // setIdentifier added in API 29
                 serviceIntent.setIdentifier(data.toString());
             }
             copyStringExtraIfPresent(broadcast, serviceIntent, RECORD_ON_FAIL_PREFERENCE);
             copyStringExtraIfPresent(broadcast, serviceIntent, RECORD_END_OF_SCAN_PREFERENCE);
             serviceIntent.putExtra(ArchosMediaIntent.EXTRA_INDEXED_ROOT_REMOVED,
-                    broadcast.getBooleanExtra(ArchosMediaIntent.EXTRA_INDEXED_ROOT_REMOVED, false));
+                                   broadcast.getBooleanExtra(ArchosMediaIntent.EXTRA_INDEXED_ROOT_REMOVED, false));
             long batchId = broadcast.getLongExtra(EXTRA_SCAN_BATCH_ID,
-                    com.archos.mediascraper.AutoScrapeService.STANDALONE_SCAN_BATCH_ID);
+                                                  com.archos.mediascraper.AutoScrapeService.STANDALONE_SCAN_BATCH_ID);
             serviceIntent.putExtra(EXTRA_SCAN_BATCH_ID, batchId);
             copyStringExtraIfPresent(broadcast, serviceIntent, NetworkScanLedger.EXTRA_MEMBER);
             int pendingScans = com.archos.mediascraper.AutoScrapeService.getNetworkScanCount();
-            if (isForeground || pendingScans > 0) {
-                if (log.isDebugEnabled()) log.debug("startIfHandles: starting service (isForeground={}, pendingScans={})", isForeground, pendingScans);
-                try {
-                    if (context.startService(serviceIntent) == null) NetworkScanLedger.reject(broadcast);
-                } catch (RuntimeException failure) {
+            if (isForeground || pendingScans > 0)
+            {
+                if (log.isDebugEnabled())
+                    log.debug("startIfHandles: starting service (isForeground={}, pendingScans={})", isForeground,
+                              pendingScans);
+                try
+                {
+                    if (context.startService(serviceIntent) == null)
+                        NetworkScanLedger.reject(broadcast);
+                }
+                catch (RuntimeException failure)
+                {
                     NetworkScanLedger.reject(broadcast);
                 }
-            } else {
-                if (log.isDebugEnabled()) log.debug("startIfHandles: app in background and no pending scans, ignoring");
+            }
+            else
+            {
+                if (log.isDebugEnabled())
+                    log.debug("startIfHandles: app in background and no pending scans, ignoring");
                 NetworkScanLedger.reject(broadcast);
             }
             return true;
         }
         NetworkScanLedger.reject(broadcast);
-        if (log.isDebugEnabled()) log.debug("startIfHandles is false: do nothing");
+        if (log.isDebugEnabled())
+            log.debug("startIfHandles is false: do nothing");
         return false;
     }
 
-    private static void copyStringExtraIfPresent(Intent source, Intent dest, String key) {
+    private static void copyStringExtraIfPresent(Intent source, Intent dest, String key)
+    {
         String value = source.getStringExtra(key);
-        if (value != null) {
+        if (value != null)
+        {
             dest.putExtra(key, value);
         }
     }
 
-    public static boolean willBeScanned(Uri uri){ //returns whether or not a video will be scanned by NetworkScannerServiceVideo
-        return (!FileUtils.isLocal(uri)||UriUtils.isContentUri(uri))&& UriUtils.isIndexable(uri); // http(s)/smb/upnp/(s)ftp(s)/content
+    public static boolean willBeScanned(Uri uri)
+    { //returns whether or not a video will be scanned by NetworkScannerServiceVideo
+        return (!FileUtils.isLocal(uri) || UriUtils.isContentUri(uri)) &&
+            UriUtils.isIndexable(uri); // http(s)/smb/upnp/(s)ftp(s)/content
     }
-    private static boolean isSmbUri(Uri uri) {
+    private static boolean isSmbUri(Uri uri)
+    {
         String schema = uri != null ? uri.getScheme() : null;
         return "smb".equals(schema);
     }
 
-    public NetworkScannerServiceVideo() {
-        if (log.isDebugEnabled()) log.debug("NetworkScannerServiceVideo CTOR");
+    public NetworkScannerServiceVideo()
+    {
+        if (log.isDebugEnabled())
+            log.debug("NetworkScannerServiceVideo CTOR");
     }
 
-    private static  List<ScannerListener> sListener = new ArrayList<>();
+    private static List<ScannerListener> sListener = new ArrayList<>();
 
-    public interface ScannerListener {
+    public interface ScannerListener
+    {
         public void onScannerStateChanged();
     }
-    public static boolean isScannerAlive() {
+    public static boolean isScannerAlive()
+    {
         return sIsScannerAlive;
     }
-    public synchronized static void addListener(ScannerListener listener) {
+    public synchronized static void addListener(ScannerListener listener)
+    {
         sListener.add(listener);
     }
 
-    public synchronized static void removeListener(ScannerListener listener) {
+    public synchronized static void removeListener(ScannerListener listener)
+    {
         sListener.remove(listener);
     }
-    public synchronized static void notifyListeners() {
-        if (sListener != null) {
-            for (ScannerListener listener : sListener) {
-                if (listener instanceof Fragment) {
-                    ((Fragment) listener).getActivity().runOnUiThread(() -> listener.onScannerStateChanged());
-                } else {
+    public synchronized static void notifyListeners()
+    {
+        if (sListener != null)
+        {
+            for (ScannerListener listener : sListener)
+            {
+                if (listener instanceof Fragment)
+                {
+                    ((Fragment)listener).getActivity().runOnUiThread(() -> listener.onScannerStateChanged());
+                }
+                else
+                {
                     listener.onScannerStateChanged();
                 }
             }
         }
     }
 
-    @Override
-    protected void finalize() throws Throwable {
-        if (log.isDebugEnabled()) log.debug("NetworkScannerServiceVideo DTOR");
+    @Override protected void finalize() throws Throwable
+    {
+        if (log.isDebugEnabled())
+            log.debug("NetworkScannerServiceVideo DTOR");
         super.finalize();
     }
 
-    @SuppressWarnings("deprecation") // WIFI_MODE_FULL_HIGH_PERF: intentionally used across API levels to preserve Wi-Fi throughput during background indexing
+    @SuppressWarnings("deprecation")
+    // WIFI_MODE_FULL_HIGH_PERF: intentionally used across API levels to preserve Wi-Fi throughput during background indexing
     @Override
-    public void onCreate() {
-        if (log.isDebugEnabled()) log.debug("onCreate");
+    public void onCreate()
+    {
+        if (log.isDebugEnabled())
+            log.debug("onCreate");
 
         // need to do that early to avoid ANR on Android 26+
-        nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel nc = new NotificationChannel(notifChannelId, notifChannelName,
-                    NotificationManager.IMPORTANCE_DEFAULT);
+        nm = (NotificationManager)getSystemService(NOTIFICATION_SERVICE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+        {
+            NotificationChannel nc =
+                new NotificationChannel(notifChannelId, notifChannelName, NotificationManager.IMPORTANCE_DEFAULT);
             nc.setDescription(notifChannelDescr);
             nc.setSound(null, null);
             nc.enableVibration(false);
@@ -268,14 +314,19 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                 nm.createNotificationChannel(nc);
         }
         nb = new NotificationCompat.Builder(this, notifChannelId)
-                .setSmallIcon(android.R.drawable.stat_notify_sync)
-                .setContentTitle(getString(R.string.network_scan_msg))
-                .setContentText("")
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-                .setTicker(null).setOnlyAlertOnce(true).setOngoing(true).setAutoCancel(true);
+                 .setSmallIcon(android.R.drawable.stat_notify_sync)
+                 .setContentTitle(getString(R.string.network_scan_msg))
+                 .setContentText("")
+                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                 .setTicker(null)
+                 .setOnlyAlertOnce(true)
+                 .setOngoing(true)
+                 .setAutoCancel(true);
         n = nb.build();
 
-        if (log.isDebugEnabled()) log.debug("onCreate: created notification + startService {} notification null? {}", NOTIFICATION_ID, (n == null));
+        if (log.isDebugEnabled())
+            log.debug("onCreate: created notification + startService {} notification null? {}", NOTIFICATION_ID,
+                      (n == null));
 
         sIsScannerAlive = true;
         notifyListeners();
@@ -292,8 +343,9 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
 
         mBlacklist = Blacklist.getInstance(this);
 
-        WifiManager wifiManager = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
-        if (wifiManager != null) {
+        WifiManager wifiManager = (WifiManager)getApplicationContext().getSystemService(WIFI_SERVICE);
+        if (wifiManager != null)
+        {
             wifiLock = wifiManager.createWifiLock(WIFI_MODE_FULL_HIGH_PERF, "ArchosNetworkIndexer");
             wifiLock.setReferenceCounted(true);
         }
@@ -302,225 +354,315 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         ProcessLifecycleOwner.get().getLifecycle().addObserver(this);
     }
 
-    @Override
-    public void onDestroy() {
-        if (log.isDebugEnabled()) log.debug("onDestroy");
-        try {
+    @Override public void onDestroy()
+    {
+        if (log.isDebugEnabled())
+            log.debug("onDestroy");
+        try
+        {
             cleanup();
-        } finally {
+        }
+        finally
+        {
             mScanExecutor.shutdownNow();
             super.onDestroy();
         }
     }
 
-    @Override
-    public int onStartCommand(Intent intent, int flags, int startId) {
-        if(mClosing || !SupernovaLibraryPolicy.configured(this)){NetworkScanLedger.reject(intent);stopForeground(true);stopSelf(startId);return START_NOT_STICKY;}
+    @Override public int onStartCommand(Intent intent, int flags, int startId)
+    {
+        if (mClosing || !SupernovaLibraryPolicy.configured(this))
+        {
+            NetworkScanLedger.reject(intent);
+            stopForeground(true);
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
         // intents delivered here
-        if (log.isDebugEnabled()) log.debug("onStartCommand:{} flags:{} startId:{} getAction {}", intent, flags, startId, ((intent != null) ? intent.getAction() : "null"));
-        
+        if (log.isDebugEnabled())
+            log.debug("onStartCommand:{} flags:{} startId:{} getAction {}", intent, flags, startId,
+                      ((intent != null) ? intent.getAction() : "null"));
+
         if (intent == null || intent.getAction() == null)
             return START_NOT_STICKY;
         String recordOnFailPreference = intent.getStringExtra(RECORD_ON_FAIL_PREFERENCE);
         String recordEndOfScanPreference = intent.getStringExtra(RECORD_END_OF_SCAN_PREFERENCE);
-        if (recordOnFailPreference != null || recordEndOfScanPreference != null) {
-            if (log.isDebugEnabled()) log.debug("scanner preference extras present");
+        if (recordOnFailPreference != null || recordEndOfScanPreference != null)
+        {
+            if (log.isDebugEnabled())
+                log.debug("scanner preference extras present");
             mRecordOnFailPreference = recordOnFailPreference;
-            if(mRecordEndOfScanPreference==null) //reset only when null to avoid pred not being written when another intent with no pref comes just after (this will be written when service stops)
+            if (mRecordEndOfScanPreference ==
+                null) //reset only when null to avoid pred not being written when another intent with no pref comes just after (this will be written when service stops)
                 mRecordEndOfScanPreference = recordEndOfScanPreference;
-        } else {
-            if (log.isDebugEnabled()) log.debug("extra null");
-            mRecordOnFailPreference = null;
-            mRecordEndOfScanPreference =  null;
         }
-        
+        else
+        {
+            if (log.isDebugEnabled())
+                log.debug("extra null");
+            mRecordOnFailPreference = null;
+            mRecordEndOfScanPreference = null;
+        }
+
         // forward events to background handler
         String action = intent.getAction();
-        if (ArchosMediaIntent.isVideoScanIntent(action)) {
+        if (ArchosMediaIntent.isVideoScanIntent(action))
+        {
             Uri data = intent.getData();
-            if (data == null) { NetworkScanLedger.reject(intent); return START_NOT_STICKY; }
+            if (data == null)
+            {
+                NetworkScanLedger.reject(intent);
+                return START_NOT_STICKY;
+            }
             String key = data.toString();
             NetworkScanLedger.Member member = NetworkScanLedger.from(intent);
-            if (!intent.hasExtra(NetworkScanLedger.EXTRA_MEMBER) && NetworkScanLedger.ownsBatch(
-                    intent.getLongExtra(EXTRA_SCAN_BATCH_ID, 0L))) return START_NOT_STICKY;
-            if (intent.hasExtra(NetworkScanLedger.EXTRA_MEMBER) && !NetworkScanLedger.accept(member, this)) {
-                if (mScanRequests.isEmpty()) stopSelf(startId);
+            if (!intent.hasExtra(NetworkScanLedger.EXTRA_MEMBER) &&
+                NetworkScanLedger.ownsBatch(intent.getLongExtra(EXTRA_SCAN_BATCH_ID, 0L)))
+                return START_NOT_STICKY;
+            if (intent.hasExtra(NetworkScanLedger.EXTRA_MEMBER) && !NetworkScanLedger.accept(member, this))
+            {
+                if (mScanRequests.isEmpty())
+                    stopSelf(startId);
                 return START_NOT_STICKY;
             }
             long batchId = intent.getLongExtra(EXTRA_SCAN_BATCH_ID,
-                    com.archos.mediascraper.AutoScrapeService.STANDALONE_SCAN_BATCH_ID);
-            if (mScanRequests.putIfAbsent(key, mDummy) == null) {
-                try {
+                                               com.archos.mediascraper.AutoScrapeService.STANDALONE_SCAN_BATCH_ID);
+            if (mScanRequests.putIfAbsent(key, mDummy) == null)
+            {
+                try
+                {
                     Message m = mHandler.obtainMessage(MESSAGE_DO_SCAN, startId, flags, data);
                     Bundle scanData = new Bundle();
                     scanData.putLong(EXTRA_SCAN_BATCH_ID, batchId);
-                    scanData.putString(NetworkScanLedger.EXTRA_MEMBER, intent.getStringExtra(NetworkScanLedger.EXTRA_MEMBER));
+                    scanData.putString(NetworkScanLedger.EXTRA_MEMBER,
+                                       intent.getStringExtra(NetworkScanLedger.EXTRA_MEMBER));
                     m.setData(scanData);
-                    if (!mHandler.sendMessage(m)) {
+                    if (!mHandler.sendMessage(m))
+                    {
                         mScanRequests.remove(key);
                         NetworkScanLedger.reject(member);
-                        if (mScanRequests.isEmpty()) stopSelf(startId);
+                        if (mScanRequests.isEmpty())
+                            stopSelf(startId);
                     }
-                } catch (RuntimeException failure) {
+                }
+                catch (RuntimeException failure)
+                {
                     mScanRequests.remove(key);
                     NetworkScanLedger.reject(member);
-                    if (mScanRequests.isEmpty()) stopSelf(startId);
+                    if (mScanRequests.isEmpty())
+                        stopSelf(startId);
                 }
-            } else {
-                if (member == null) mFollowUpScans.add(key);
+            }
+            else
+            {
+                if (member == null)
+                    mFollowUpScans.add(key);
                 // This URI is already queued, so this request will not run its own doScan().
                 // Release its batch membership here, otherwise the batch counter would never
                 // reach zero and post-scan scraping would never start. Standalone requests
                 // (no batch id) are a no-op for the active batch.
-                if (log.isDebugEnabled()) log.debug("skip scanning {}, already in queue", key);
-                if (member != null) {
+                if (log.isDebugEnabled())
+                    log.debug("skip scanning {}, already in queue", key);
+                if (member != null)
+                {
                     NetworkScanLedger.reject(member);
-                } else {
+                }
+                else
+                {
                     com.archos.mediascraper.AutoScrapeService.NetworkScanCompletion completion =
-                            com.archos.mediascraper.AutoScrapeService.completeNetworkScan(batchId, false, false);
-                    String batch=previewBatch(batchId);
-                    previewScanEvent(this,data,"coalesced",batch,-1,0,0,0);
-                    previewFinish(this,data,batch,completion,0,0,0);
+                        com.archos.mediascraper.AutoScrapeService.completeNetworkScan(batchId, false, false);
+                    String batch = previewBatch(batchId);
+                    previewScanEvent(this, data, "coalesced", batch, -1, 0, 0, 0);
+                    previewFinish(this, data, batch, completion, 0, 0, 0);
                 }
             }
-        } else if (ArchosMediaIntent.isVideoRemoveIntent(action)) {
+        }
+        else if (ArchosMediaIntent.isVideoRemoveIntent(action))
+        {
             Uri data = intent.getData();
-            boolean indexedRootRemoved = intent.getBooleanExtra(
-                    ArchosMediaIntent.EXTRA_INDEXED_ROOT_REMOVED, false);
+            boolean indexedRootRemoved = intent.getBooleanExtra(ArchosMediaIntent.EXTRA_INDEXED_ROOT_REMOVED, false);
             String key = unscanRequestKey(data, indexedRootRemoved);
-            if (mUnScanRequests.putIfAbsent(key, mDummy) == null) {
+            if (mUnScanRequests.putIfAbsent(key, mDummy) == null)
+            {
                 Message m = mHandler.obtainMessage(MESSAGE_DO_UNSCAN, startId, flags, data);
                 Bundle removeData = new Bundle();
                 removeData.putBoolean(ArchosMediaIntent.EXTRA_INDEXED_ROOT_REMOVED, indexedRootRemoved);
                 m.setData(removeData);
                 mHandler.sendMessage(m);
-            } else if (log.isDebugEnabled()) log.debug("skip unscanning {}, already in queue", key);
+            }
+            else if (log.isDebugEnabled())
+                log.debug("skip unscanning {}, already in queue", key);
         }
         return Service.START_REDELIVER_INTENT;
     }
 
-    @Override
-    public IBinder onBind(Intent intent) {
-        if (log.isDebugEnabled()) log.debug("onBind");
+    @Override public IBinder onBind(Intent intent)
+    {
+        if (log.isDebugEnabled())
+            log.debug("onBind");
         // this service can't bind
         return null;
     }
 
     /** handler implementation */
-    @Override
-    public boolean handleMessage(Message msg) {
-        if (log.isDebugEnabled()) log.debug("handleMessage:{} what:{} startid:{}", msg, msg.what, msg.arg1);
+    @Override public boolean handleMessage(Message msg)
+    {
+        if (log.isDebugEnabled())
+            log.debug("handleMessage:{} what:{} startid:{}", msg, msg.what, msg.arg1);
         Uri uri;
         String key;
-        switch (msg.what) {
-            case MESSAGE_KILL:
-                if (log.isDebugEnabled()) log.debug("handleMessage: MESSAGE_KILL");
-                if (msg.arg1 != -1) {
-                    // Check if there are more pending scans
-                    int remainingScans = com.archos.mediascraper.AutoScrapeService.getNetworkScanCount();
-                    if (log.isDebugEnabled()) log.debug("handleMessage: MESSAGE_KILL, remainingScans={}, isForeground={}", remainingScans, isForeground);
+        switch (msg.what)
+        {
+        case MESSAGE_KILL:
+            if (log.isDebugEnabled())
+                log.debug("handleMessage: MESSAGE_KILL");
+            if (msg.arg1 != -1)
+            {
+                // Check if there are more pending scans
+                int remainingScans = com.archos.mediascraper.AutoScrapeService.getNetworkScanCount();
+                if (log.isDebugEnabled())
+                    log.debug("handleMessage: MESSAGE_KILL, remainingScans={}, isForeground={}", remainingScans,
+                              isForeground);
 
-                    if (!mScanRequests.isEmpty()) break;
-                    if (remainingScans == 0) {
-                        sIsScannerAlive = false;
-                        notifyListeners();
-                    }
-                            
-                    nm.cancel(NOTIFICATION_ID);
+                if (!mScanRequests.isEmpty())
+                    break;
+                if (remainingScans == 0)
+                {
                     sIsScannerAlive = false;
                     notifyListeners();
+                }
+
+                nm.cancel(NOTIFICATION_ID);
+                sIsScannerAlive = false;
+                notifyListeners();
+                stopSelf(msg.arg1);
+            }
+            break;
+        case MESSAGE_DO_SCAN:
+            uri = (Uri)msg.obj;
+            key = uri.toString();
+            if (log.isDebugEnabled())
+                log.debug("handleMessage: MESSAGE_DO_SCAN {}", uri);
+            int pendingScans = com.archos.mediascraper.AutoScrapeService.getNetworkScanCount();
+            final long scanBatchId = msg.getData().getLong(
+                EXTRA_SCAN_BATCH_ID, com.archos.mediascraper.AutoScrapeService.STANDALONE_SCAN_BATCH_ID);
+            Intent memberIntent =
+                new Intent()
+                    .setData(uri)
+                    .putExtra(EXTRA_SCAN_BATCH_ID, scanBatchId)
+                    .putExtra(NetworkScanLedger.EXTRA_MEMBER, msg.getData().getString(NetworkScanLedger.EXTRA_MEMBER));
+            final NetworkScanLedger.Member member = NetworkScanLedger.from(memberIntent);
+            final boolean tracked = msg.getData().getString(NetworkScanLedger.EXTRA_MEMBER) != null;
+            if (mClosing || (tracked && member == null))
+            {
+                mScanRequests.remove(key);
+                NetworkScanLedger.reject(member);
+                if (mScanRequests.isEmpty())
                     stopSelf(msg.arg1);
-                }
                 break;
-            case MESSAGE_DO_SCAN:
-                uri = (Uri) msg.obj;
-                key = uri.toString();
-                if (log.isDebugEnabled()) log.debug("handleMessage: MESSAGE_DO_SCAN {}", uri);
-                int pendingScans = com.archos.mediascraper.AutoScrapeService.getNetworkScanCount();
-                final long scanBatchId = msg.getData().getLong(EXTRA_SCAN_BATCH_ID,
-                        com.archos.mediascraper.AutoScrapeService.STANDALONE_SCAN_BATCH_ID);
-                Intent memberIntent = new Intent().setData(uri)
-                        .putExtra(EXTRA_SCAN_BATCH_ID, scanBatchId)
-                        .putExtra(NetworkScanLedger.EXTRA_MEMBER, msg.getData().getString(NetworkScanLedger.EXTRA_MEMBER));
-                final NetworkScanLedger.Member member = NetworkScanLedger.from(memberIntent);
-                final boolean tracked = msg.getData().getString(NetworkScanLedger.EXTRA_MEMBER) != null;
-                if (mClosing || (tracked && member == null)) {
-                    mScanRequests.remove(key);
-                    NetworkScanLedger.reject(member);
-                    if (mScanRequests.isEmpty()) stopSelf(msg.arg1);
-                    break;
-                }
-                if (isForeground || pendingScans > 0) {
-                    try {
-                        mScanExecutor.execute(() -> {
-                            mScanThread = Thread.currentThread();
-                            boolean followUp = false;
-                            try (ScanIoScope io =
-                                    new ScanIoScope(NetworkScanLedger.SOURCE_MS,
-                                            TimeUnit.MILLISECONDS)) {
-                                if (mClosing) { NetworkScanLedger.reject(member); return; }
-                                if (member != null && !NetworkScanLedger.begin(member, io)) return;
-                                try {
-                                    doScan(uri, scanBatchId, member);
-                                } finally {
-                                    if (member != null) NetworkScanLedger.finish(member, true, false);
-                                }
-                                // Standalone follow-ups get their own source deadline in the next task.
-                                followUp = mFollowUpScans.remove(key) && !io.isCancelled() && !mClosing;
-                            } catch (java.util.concurrent.CancellationException cancelled) {
-                                NetworkScanLedger.finish(member, true, false);
-                            } finally {
-                                NetworkScanLedger.finish(member, true, false);
-                                mFollowUpScans.remove(key);
-                                mScanRequests.remove(key);
-                                mScanThread = null;
-                                // Do not leak an interrupt into the next member of the serial executor.
-                                Thread.interrupted();
-                                if (followUp && isHandlerThreadAlive()) {
-                                    Intent next = new Intent(ArchosMediaIntent.ACTION_VIDEO_SCANNER_SCAN_FILE, uri);
-                                    mHandler.post(() -> onStartCommand(next, 0, msg.arg1));
-                                } else if (isHandlerThreadAlive()) mHandler.post(() ->
-                                        mHandler.obtainMessage(MESSAGE_KILL, msg.arg1, msg.arg2).sendToTarget());
+            }
+            if (isForeground || pendingScans > 0)
+            {
+                try
+                {
+                    mScanExecutor.execute(() -> {
+                        mScanThread = Thread.currentThread();
+                        boolean followUp = false;
+                        try (ScanIoScope io = new ScanIoScope(NetworkScanLedger.SOURCE_MS, TimeUnit.MILLISECONDS))
+                        {
+                            if (mClosing)
+                            {
+                                NetworkScanLedger.reject(member);
+                                return;
                             }
-                        });
-                    } catch (RuntimeException failure) {
-                        mScanRequests.remove(key);
-                        mFollowUpScans.remove(key);
-                        NetworkScanLedger.reject(member);
-                        if (mScanRequests.isEmpty()) stopSelf(msg.arg1);
-                    }
-                } else {
-                    mScanRequests.remove(key);
-                    mFollowUpScans.remove(key);
-                    if (member != null) NetworkScanLedger.reject(member);
-                    else {
-                        String batch=previewBatch(scanBatchId);
-                        previewScanEvent(this,uri,"not_started",batch,-1,0,0,0);
-                        previewFinish(this,uri,batch,com.archos.mediascraper.AutoScrapeService.completeNetworkScan(scanBatchId,false,false),0,0,0);
-                    }
-                }
-                break;
-            case MESSAGE_DO_UNSCAN:
-                uri = (Uri) msg.obj;
-                final boolean indexedRootRemoved = msg.getData().getBoolean(
-                        ArchosMediaIntent.EXTRA_INDEXED_ROOT_REMOVED, false);
-                key = unscanRequestKey(uri, indexedRootRemoved);
-                if (log.isDebugEnabled()) log.debug("handleMessage: MESSAGE_DO_UNSCAN {}", uri);
-                if (isForeground) {
-                    mRemoveFilesThread = new Thread(() -> {
-                        doRemoveFiles(uri, indexedRootRemoved);
-                        // *** Send MESSAGE_KILL after doRemoveFiles() completes ***
-                        if (isHandlerThreadAlive()) {
-                            mHandler.post(() -> mHandler.obtainMessage(MESSAGE_KILL, msg.arg1, msg.arg2).sendToTarget());
+                            if (member != null && !NetworkScanLedger.begin(member, io))
+                                return;
+                            try
+                            {
+                                doScan(uri, scanBatchId, member);
+                            }
+                            finally
+                            {
+                                if (member != null)
+                                    NetworkScanLedger.finish(member, true, false);
+                            }
+                            // Standalone follow-ups get their own source deadline in the next task.
+                            followUp = mFollowUpScans.remove(key) && !io.isCancelled() && !mClosing;
+                        }
+                        catch (java.util.concurrent.CancellationException cancelled)
+                        {
+                            NetworkScanLedger.finish(member, true, false);
+                        }
+                        finally
+                        {
+                            NetworkScanLedger.finish(member, true, false);
+                            mFollowUpScans.remove(key);
+                            mScanRequests.remove(key);
+                            mScanThread = null;
+                            // Do not leak an interrupt into the next member of the serial executor.
+                            Thread.interrupted();
+                            if (followUp && isHandlerThreadAlive())
+                            {
+                                Intent next = new Intent(ArchosMediaIntent.ACTION_VIDEO_SCANNER_SCAN_FILE, uri);
+                                mHandler.post(() -> onStartCommand(next, 0, msg.arg1));
+                            }
+                            else if (isHandlerThreadAlive())
+                                mHandler.post(
+                                    () -> mHandler.obtainMessage(MESSAGE_KILL, msg.arg1, msg.arg2).sendToTarget());
                         }
                     });
-                    mRemoveFilesThread.start();
                 }
-                mUnScanRequests.remove(key);
-                break;
-            default:
-                if (log.isDebugEnabled()) log.debug("handleMessage: message not found!");
-                break;
+                catch (RuntimeException failure)
+                {
+                    mScanRequests.remove(key);
+                    mFollowUpScans.remove(key);
+                    NetworkScanLedger.reject(member);
+                    if (mScanRequests.isEmpty())
+                        stopSelf(msg.arg1);
+                }
+            }
+            else
+            {
+                mScanRequests.remove(key);
+                mFollowUpScans.remove(key);
+                if (member != null)
+                    NetworkScanLedger.reject(member);
+                else
+                {
+                    String batch = previewBatch(scanBatchId);
+                    previewScanEvent(this, uri, "not_started", batch, -1, 0, 0, 0);
+                    previewFinish(
+                        this, uri, batch,
+                        com.archos.mediascraper.AutoScrapeService.completeNetworkScan(scanBatchId, false, false), 0, 0,
+                        0);
+                }
+            }
+            break;
+        case MESSAGE_DO_UNSCAN:
+            uri = (Uri)msg.obj;
+            final boolean indexedRootRemoved =
+                msg.getData().getBoolean(ArchosMediaIntent.EXTRA_INDEXED_ROOT_REMOVED, false);
+            key = unscanRequestKey(uri, indexedRootRemoved);
+            if (log.isDebugEnabled())
+                log.debug("handleMessage: MESSAGE_DO_UNSCAN {}", uri);
+            if (isForeground)
+            {
+                mRemoveFilesThread = new Thread(() -> {
+                    doRemoveFiles(uri, indexedRootRemoved);
+                    // *** Send MESSAGE_KILL after doRemoveFiles() completes ***
+                    if (isHandlerThreadAlive())
+                    {
+                        mHandler.post(() -> mHandler.obtainMessage(MESSAGE_KILL, msg.arg1, msg.arg2).sendToTarget());
+                    }
+                });
+                mRemoveFilesThread.start();
+            }
+            mUnScanRequests.remove(key);
+            break;
+        default:
+            if (log.isDebugEnabled())
+                log.debug("handleMessage: message not found!");
+            break;
         }
         return true;
     }
@@ -530,9 +672,12 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
     // -----------------------------------------------------------------------//
 
     /** removes files from our db */
-    private void doRemoveFiles(Uri data, boolean indexedRootRemoved) {
-        if (log.isDebugEnabled()) log.debug("doRemoveFiles {}", data);
-        if (data == null) return;
+    private void doRemoveFiles(Uri data, boolean indexedRootRemoved)
+    {
+        if (log.isDebugEnabled())
+            log.debug("doRemoveFiles {}", data);
+        if (data == null)
+            return;
         ContentResolver cr = getContentResolver();
 
         String path = data.toString();
@@ -541,158 +686,203 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         scannerIntent.setPackage(ArchosUtils.getGlobalContext().getPackageName());
         sendBroadcast(scannerIntent);
         // also show a notification.
-        nm.notify(NOTIFICATION_ID, nb.setContentTitle(getString(R.string.network_unscan_msg)).setContentText(path).build());
+        nm.notify(NOTIFICATION_ID,
+                  nb.setContentTitle(getString(R.string.network_unscan_msg)).setContentText(path).build());
 
         int deleted;
-        List<Uri> remainingRoots = indexedRootRemoved
-                ? ShortcutDbAdapter.VIDEO.getIndexedUris(this) : new ArrayList<>();
-        boolean endpointStillIndexed = remainingRoots == null
-                || hasRootOnSameEndpoint(data, remainingRoots);
-        RemovalSelection removal = buildRemovalSelection(data,
-                remainingRoots != null ? remainingRoots : new ArrayList<>());
-        deleted = removal == null ? 0 : cr.delete(VideoStoreInternal.FILES_SCANNED,
-                removal.selection, removal.args);
-        if (indexedRootRemoved && !endpointStillIndexed) {
+        List<Uri> remainingRoots =
+            indexedRootRemoved ? ShortcutDbAdapter.VIDEO.getIndexedUris(this) : new ArrayList<>();
+        boolean endpointStillIndexed = remainingRoots == null || hasRootOnSameEndpoint(data, remainingRoots);
+        RemovalSelection removal =
+            buildRemovalSelection(data, remainingRoots != null ? remainingRoots : new ArrayList<>());
+        deleted = removal == null ? 0 : cr.delete(VideoStoreInternal.FILES_SCANNED, removal.selection, removal.args);
+        if (indexedRootRemoved && !endpointStillIndexed)
+        {
             removeServerIfOrphaned(cr, data);
         }
-        if (log.isDebugEnabled()) log.debug("removed: {}", deleted);
+        if (log.isDebugEnabled())
+            log.debug("removed: {}", deleted);
 
         // send a "done" notification
         Intent intent = new Intent(ArchosMediaIntent.ACTION_VIDEO_SCANNER_SCAN_FINISHED, data);
         intent.setPackage(ArchosUtils.getGlobalContext().getPackageName());
         sendBroadcast(intent);
-        
+
         // and cancel the Notification
         nm.cancel(NOTIFICATION_ID);
     }
 
-    private void removeServerIfOrphaned(ContentResolver cr, Uri removedRoot) {
+    private void removeServerIfOrphaned(ContentResolver cr, Uri removedRoot)
+    {
         List<Pair<Long, Uri>> matchingServers = new ArrayList<>();
         Cursor servers = cr.query(VideoStore.SmbServer.getContentUri(),
-                new String[]{BaseColumns._ID, MediaColumns.DATA}, null, null, null);
-        if (servers == null) return;
-        try {
-            while (servers.moveToNext()) {
+                                  new String[] {BaseColumns._ID, MediaColumns.DATA}, null, null, null);
+        if (servers == null)
+            return;
+        try
+        {
+            while (servers.moveToNext())
+            {
                 long id = servers.getLong(0);
                 Uri server = Uri.parse(servers.getString(1));
-                if (sameNetworkEndpoint(removedRoot, server)) {
+                if (sameNetworkEndpoint(removedRoot, server))
+                {
                     matchingServers.add(Pair.create(id, server));
                 }
             }
-        } finally {
+        }
+        finally
+        {
             servers.close();
         }
-        for (Pair<Long, Uri> server : matchingServers) {
-            Cursor files = cr.query(VideoStoreInternal.FILES,
-                    new String[]{BaseColumns._ID},
-                    FileColumns.ARCHOS_SMB_SERVER + "=?",
-                    new String[]{Long.toString(server.first)}, null);
-            if (files == null) continue;
+        for (Pair<Long, Uri> server : matchingServers)
+        {
+            Cursor files =
+                cr.query(VideoStoreInternal.FILES, new String[] {BaseColumns._ID}, FileColumns.ARCHOS_SMB_SERVER + "=?",
+                         new String[] {Long.toString(server.first)}, null);
+            if (files == null)
+                continue;
             boolean orphaned;
-            try {
+            try
+            {
                 orphaned = !files.moveToFirst();
-            } finally {
+            }
+            finally
+            {
                 files.close();
             }
-            if (orphaned) {
+            if (orphaned)
+            {
                 cr.delete(VideoStore.SmbServer.getContentUri(server.first), null, null);
                 log.info("Removed orphaned network server {}", server.second);
             }
         }
     }
 
-    private static boolean hasRootOnSameEndpoint(Uri removedRoot, List<Uri> roots) {
-        for (Uri root : roots) {
-            if (sameNetworkEndpoint(removedRoot, root)) return true;
+    private static boolean hasRootOnSameEndpoint(Uri removedRoot, List<Uri> roots)
+    {
+        for (Uri root : roots)
+        {
+            if (sameNetworkEndpoint(removedRoot, root))
+                return true;
         }
         return false;
     }
 
-    private static boolean sameNetworkEndpoint(Uri first, Uri second) {
-        if (first == null || second == null || first.getScheme() == null
-                || second.getScheme() == null || first.getHost() == null
-                || second.getHost() == null) return false;
-        return first.getScheme().equalsIgnoreCase(second.getScheme())
-                && first.getHost().equalsIgnoreCase(second.getHost())
-                && effectivePort(first) == effectivePort(second);
+    private static boolean sameNetworkEndpoint(Uri first, Uri second)
+    {
+        if (first == null || second == null || first.getScheme() == null || second.getScheme() == null ||
+            first.getHost() == null || second.getHost() == null)
+            return false;
+        return first.getScheme().equalsIgnoreCase(second.getScheme()) &&
+            first.getHost().equalsIgnoreCase(second.getHost()) && effectivePort(first) == effectivePort(second);
     }
 
-    private static int effectivePort(Uri uri) {
-        if (uri.getPort() != -1) return uri.getPort();
+    private static int effectivePort(Uri uri)
+    {
+        if (uri.getPort() != -1)
+            return uri.getPort();
         String scheme = uri.getScheme();
-        if ("smb".equalsIgnoreCase(scheme)) return 445;
-        if ("ftp".equalsIgnoreCase(scheme)) return 21;
-        if ("sftp".equalsIgnoreCase(scheme)) return 22;
-        if ("http".equalsIgnoreCase(scheme)) return 80;
-        if ("https".equalsIgnoreCase(scheme)) return 443;
+        if ("smb".equalsIgnoreCase(scheme))
+            return 445;
+        if ("ftp".equalsIgnoreCase(scheme))
+            return 21;
+        if ("sftp".equalsIgnoreCase(scheme))
+            return 22;
+        if ("http".equalsIgnoreCase(scheme))
+            return 80;
+        if ("https".equalsIgnoreCase(scheme))
+            return 443;
         return -1;
     }
 
-    private static RemovalSelection buildRemovalSelection(Uri removedRoot, List<Uri> remainingRoots) {
+    private static RemovalSelection buildRemovalSelection(Uri removedRoot, List<Uri> remainingRoots)
+    {
         String removed = trimTrailingSlash(removedRoot.toString());
         List<String> protectedRoots = new ArrayList<>();
-        for (Uri root : remainingRoots) {
-            if (!sameNetworkEndpoint(removedRoot, root)) continue;
+        for (Uri root : remainingRoots)
+        {
+            if (!sameNetworkEndpoint(removedRoot, root))
+                continue;
             String candidate = trimTrailingSlash(root.toString());
-            if (isSameOrDescendant(removed, candidate)) return null;
-            if (isSameOrDescendant(candidate, removed)) protectedRoots.add(candidate);
+            if (isSameOrDescendant(removed, candidate))
+                return null;
+            if (isSameOrDescendant(candidate, removed))
+                protectedRoots.add(candidate);
         }
 
         StringBuilder selection = new StringBuilder("(")
-                .append(MediaColumns.DATA).append("=? OR ")
-                .append(MediaColumns.DATA).append(" LIKE ? ESCAPE '\\')");
+                                      .append(MediaColumns.DATA)
+                                      .append("=? OR ")
+                                      .append(MediaColumns.DATA)
+                                      .append(" LIKE ? ESCAPE '\\')");
         List<String> args = new ArrayList<>();
         args.add(removed);
         args.add(escapeLike(removed) + "/%");
-        for (String root : protectedRoots) {
-            selection.append(" AND NOT (").append(MediaColumns.DATA).append("=? OR ")
-                    .append(MediaColumns.DATA).append(" LIKE ? ESCAPE '\\')");
+        for (String root : protectedRoots)
+        {
+            selection.append(" AND NOT (")
+                .append(MediaColumns.DATA)
+                .append("=? OR ")
+                .append(MediaColumns.DATA)
+                .append(" LIKE ? ESCAPE '\\')");
             args.add(root);
             args.add(escapeLike(root) + "/%");
         }
         return new RemovalSelection(selection.toString(), args.toArray(new String[0]));
     }
 
-    private static boolean isSameOrDescendant(String path, String root) {
+    private static boolean isSameOrDescendant(String path, String root)
+    {
         return path.equals(root) || path.startsWith(root + "/");
     }
 
-    private static String trimTrailingSlash(String value) {
-        while (value.endsWith("/") && value.length() > value.indexOf("://") + 3) {
+    private static String trimTrailingSlash(String value)
+    {
+        while (value.endsWith("/") && value.length() > value.indexOf("://") + 3)
+        {
             value = value.substring(0, value.length() - 1);
         }
         return value;
     }
 
-    private static String escapeLike(String value) {
+    private static String escapeLike(String value)
+    {
         return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
-    private static String unscanRequestKey(Uri uri, boolean indexedRootRemoved) {
+    private static String unscanRequestKey(Uri uri, boolean indexedRootRemoved)
+    {
         return uri.toString() + (indexedRootRemoved ? "#indexed-root" : "#file");
     }
 
-    private static final class RemovalSelection {
+    private static final class RemovalSelection
+    {
         final String selection;
         final String[] args;
 
-        RemovalSelection(String selection, String[] args) {
+        RemovalSelection(String selection, String[] args)
+        {
             this.selection = selection;
             this.args = args;
         }
     }
 
     /** Utility class to build a comma separated string of ids */
-    private static class DeleteString {
+    private static class DeleteString
+    {
 
-        public DeleteString() { /* empty */ }
+        public DeleteString()
+        { /* empty */
+        }
 
         private final StringBuilder mStringBuilder = new StringBuilder();
         private final ArrayList<Long> mIds = new ArrayList<>();
         private boolean mNeedComma;
         private int mCount;
 
-        public void add(long id) {
+        public void add(long id)
+        {
             if (mNeedComma)
                 mStringBuilder.append(',');
             else
@@ -702,114 +892,193 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
             mCount++;
         }
 
-        @Override
-        public String toString() {
+        @Override public String toString()
+        {
             return mStringBuilder.toString();
         }
 
-        public int getCount() {
+        public int getCount()
+        {
             return mCount;
         }
 
-        public List<Long> getIds() {
+        public List<Long> getIds()
+        {
             return mIds;
         }
     }
     private static int mFoundFiles = 0;
-    private static final String IN_FOLDER_SELECT = "(" + MediaColumns.DATA + " LIKE ?||'%' OR " + MediaColumns.DATA + " LIKE ?||'%')";
+    private static final String IN_FOLDER_SELECT =
+        "(" + MediaColumns.DATA + " LIKE ?||'%' OR " + MediaColumns.DATA + " LIKE ?||'%')";
     private int previewAdded, previewUpdated;
     private String previewBatchId;
-    static String previewBatch(long batchId){return batchId==com.archos.mediascraper.AutoScrapeService.STANDALONE_SCAN_BATCH_ID?java.util.UUID.randomUUID().toString():Long.toString(batchId);}
-    static void previewFinish(android.content.Context context,Uri root,String batch,com.archos.mediascraper.AutoScrapeService.NetworkScanCompletion completion,int checked,int added,int updated){
-        String outcome=com.archos.mediascraper.AutoScrapeService.handleNetworkScanCompletionWithResult(context,completion);
-        if(completion.completedBatch){
-            previewScanEvent(context,root,outcome,batch,-1,checked,added,updated);
-            previewScanEvent(context,root,completion.batchHadError||!completion.batchHadSuccess?"batch_failed":"batch_complete",batch,-1,checked,added,updated);
+    static String previewBatch(long batchId)
+    {
+        return batchId == com.archos.mediascraper.AutoScrapeService.STANDALONE_SCAN_BATCH_ID
+            ? java.util.UUID.randomUUID().toString()
+            : Long.toString(batchId);
+    }
+    static void previewFinish(android.content.Context context, Uri root, String batch,
+                              com.archos.mediascraper.AutoScrapeService.NetworkScanCompletion completion, int checked,
+                              int added, int updated)
+    {
+        String outcome =
+            com.archos.mediascraper.AutoScrapeService.handleNetworkScanCompletionWithResult(context, completion);
+        if (completion.completedBatch)
+        {
+            if (completion.batchHadError || !completion.batchHadSuccess)
+            {
+                ScanFailure.record("batch_completion", new java.io.IOException("One or more sources failed"));
+            }
+            previewScanEvent(context, root, outcome, batch, -1, checked, added, updated);
+            previewScanEvent(context, root,
+                             completion.batchHadError || !completion.batchHadSuccess ? "batch_failed"
+                                                                                     : "batch_complete",
+                             batch, -1, checked, added, updated);
         }
     }
-    private void previewScanEvent(Uri root, String phase) {
-        previewScanEvent(this,root,phase,previewBatchId,-1,"started".equals(phase)?0:sFilesFoundCount,previewAdded,previewUpdated);
+    private void previewScanEvent(Uri root, String phase)
+    {
+        previewScanEvent(this, root, phase, previewBatchId, -1, "started".equals(phase) ? 0 : sFilesFoundCount,
+                         previewAdded, previewUpdated);
     }
-    static void previewScanEvent(android.content.Context context,Uri root,String phase,String batch,int total,int checked,int added,int updated) {
-        try {
+    static void previewScanEvent(android.content.Context context, Uri root, String phase, String batch, int total,
+                                 int checked, int added, int updated)
+    {
+        try
+        {
             java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
             byte[] hash = digest.digest(root.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
             StringBuilder id = new StringBuilder();
-            for (int i=0;i<12;i++) id.append(String.format(java.util.Locale.ROOT,"%02x",hash[i]));
-            Intent event = new Intent(context.getPackageName()+".SCAN_LIFECYCLE").setPackage(context.getPackageName());
-            event.putExtra("phase",phase).putExtra("source_id",id.toString()).putExtra("checked",checked)
-                .putExtra("added",added).putExtra("updated",updated).putExtra("sources_total",total)
-                .putExtra("batch_id",batch)
-                .putExtra("source_location",(root.getHost()==null?"":root.getHost())+(root.getPath()==null?"":root.getPath()));
-            context.sendBroadcast(event);
-        } catch (java.security.GeneralSecurityException | RuntimeException ignored) { /* telemetry cannot interrupt scanning */ }
+            for (int i = 0; i < 12; i++)
+                id.append(String.format(java.util.Locale.ROOT, "%02x", hash[i]));
+            Intent event =
+                new Intent(context.getPackageName() + ".SCAN_LIFECYCLE").setPackage(context.getPackageName());
+            event.putExtra("phase", phase)
+                .putExtra("source_id", id.toString())
+                .putExtra("checked", checked)
+                .putExtra("added", added)
+                .putExtra("updated", updated)
+                .putExtra("sources_total", total)
+                .putExtra("batch_id", batch)
+                .putExtra("source_location", (root.getHost() == null ? "" : root.getHost()) +
+                                                 (root.getPath() == null ? "" : root.getPath()));
+            event.putExtra("source_kind", root.getScheme());
+            context.sendBroadcast(ScanFailure.attach(event));
+        }
+        catch (java.security.GeneralSecurityException | RuntimeException ignored)
+        { /* telemetry cannot interrupt scanning */
+        }
     }
 
     private static final String SELECT_ID = BaseColumns._ID + "=?";
     /** scans files into our db */
-    void doScan(Uri what, long batchId) {
-        if (NetworkScanLedger.ownsBatch(batchId)) return;
+    void doScan(Uri what, long batchId)
+    {
+        if (NetworkScanLedger.ownsBatch(batchId))
+            return;
         doScan(what, batchId, null);
     }
 
-    private void doScan(Uri what, long batchId, NetworkScanLedger.Member member) {
-        if (log.isDebugEnabled()) log.debug("doScan {} (batch {})", what, batchId);
+    private void doScan(Uri what, long batchId, NetworkScanLedger.Member member)
+    {
+        if (log.isDebugEnabled())
+            log.debug("doScan {} (batch {})", what, batchId);
+        ScanFailure.begin();
+        ScanFailure.stage("process_lock");
         LoaderUtils.beginNetworkScan();
         long start = log.isDebugEnabled() ? System.currentTimeMillis() : 0;
         boolean scanResolved = false;
         boolean scanHadDbError = false;
-        previewAdded = 0; previewUpdated = 0;
+        previewAdded = 0;
+        previewUpdated = 0;
         previewBatchId = previewBatch(batchId);
         previewScanEvent(what, "started");
-        try {
-            synchronized (ProviderDiscoveryGate.LOCK) {
+        try (ScanProcessLock processLock =
+                 ScanProcessLock.acquire(new java.io.File(getFilesDir(), "supernova-scan.lock"), () -> {
+                     ScanIoScope.checkpoint();
+                     return false;
+                 }))
+        {
+            synchronized (ProviderDiscoveryGate.LOCK)
+            {
                 ScanIoScope.checkpoint();
+                ScanFailure.stage("traversal");
                 ScanResult result = performScan(what);
                 ScanIoScope.checkpoint();
                 scanResolved = result.resolved;
                 scanHadDbError = result.hadDbError;
             }
-        } finally {
+        }
+        catch (java.io.IOException failure)
+        {
+            ScanFailure.record("process_lock", failure);
+            scanHadDbError = true;
+        }
+        catch (RuntimeException failure)
+        {
+            ScanFailure.record("traversal", failure);
+            scanHadDbError = true;
+            throw failure;
+        }
+        finally
+        {
             // Always record this scan's completion, even if the scan body threw an unchecked
             // error, so the batch counter cannot be left permanently non-zero (which would
             // strand the batch and never start post-scan scraping). The error and success
             // state are aggregated across the whole batch under a single lock, so the decision
             // no longer depends on whichever thread happens to finish last.
-            try {
-                if (member != null) {
-                    NetworkScanLedger.finish(member, scanHadDbError || !scanResolved, scanResolved,
-                            sFilesFoundCount, previewAdded, previewUpdated);
-                } else {
-                previewScanEvent(what, scanResolved && !scanHadDbError ? "complete" : "failed");
-                com.archos.mediascraper.AutoScrapeService.NetworkScanCompletion completion =
-                        com.archos.mediascraper.AutoScrapeService.completeNetworkScan(batchId, scanHadDbError, scanResolved);
-                if (log.isDebugEnabled()) {
-                    log.debug("doScan: completed network scan, completedBatch={}, batchHadError={}, batchHadSuccess={}",
+            try
+            {
+                if (member != null)
+                {
+                    NetworkScanLedger.finish(member, scanHadDbError || !scanResolved, scanResolved, sFilesFoundCount,
+                                             previewAdded, previewUpdated);
+                }
+                else
+                {
+                    previewScanEvent(what, scanResolved && !scanHadDbError ? "complete" : "failed");
+                    com.archos.mediascraper.AutoScrapeService.NetworkScanCompletion completion =
+                        com.archos.mediascraper.AutoScrapeService.completeNetworkScan(batchId, scanHadDbError,
+                                                                                      scanResolved);
+                    if (log.isDebugEnabled())
+                    {
+                        log.debug(
+                            "doScan: completed network scan, completedBatch={}, batchHadError={}, batchHadSuccess={}",
                             completion.completedBatch, completion.batchHadError, completion.batchHadSuccess);
+                    }
+                    previewFinish(this, what, previewBatchId, completion, sFilesFoundCount, previewAdded,
+                                  previewUpdated);
                 }
-                previewFinish(this,what,previewBatchId,completion,sFilesFoundCount,previewAdded,previewUpdated);
-                }
-            } finally {
-                try {
+            }
+            finally
+            {
+                try
+                {
                     LoaderUtils.endNetworkScan(this);
-                } catch (RuntimeException e) {
+                }
+                catch (RuntimeException e)
+                {
                     // A refresh failure must not hide the scan failure being propagated above.
                     log.warn("doScan: could not notify category loaders after scan completion", e);
                 }
             }
         }
 
-        if (log.isDebugEnabled()) {
+        if (log.isDebugEnabled())
+        {
             long end = System.currentTimeMillis();
             log.debug("doScan took:{}ms", (end - start));
         }
     }
 
     /** Outcome of a single folder scan, used to drive batch completion accounting. */
-    static final class ScanResult {
+    static final class ScanResult
+    {
         final boolean resolved;
         final boolean hadDbError;
-        ScanResult(boolean resolved, boolean hadDbError) {
+        ScanResult(boolean resolved, boolean hadDbError)
+        {
             this.resolved = resolved;
             this.hadDbError = hadDbError;
         }
@@ -823,34 +1092,49 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
      */
     private String mCurrentRootUri = null;
 
-    ScanResult performScan(Uri what) {
+    ScanResult performScan(Uri what)
+    {
         ScanIoScope.checkpoint();
-        if (ProviderDiscoveryGate.excludes(this, what)) return new ScanResult(false, false);
+        if (ProviderDiscoveryGate.excludes(this, what))
+        {
+            ScanFailure.record("provider_ownership", new IllegalStateException("Source is owned by a provider API"));
+            return new ScanResult(false, false);
+        }
         mFoundFiles = 0;
         sFilesFoundCount = 0;
         sRemainingDeletes = 0;
         sIsDeleting = false;
         MetaFile2 f = null;
         boolean scanHadDbError = false;
-        try {
+        try
+        {
             f = MetaFileFactoryWithUpnp.getMetaFileForUrl(what);
-        } catch (Exception e) {
+        }
+        catch (Exception e)
+        {
+            ScanFailure.record("root_resolution", e);
             log.error("doScan: caught Exception failed to get MetaFile for {}", what, e);
         }
         ScanIoScope.checkpoint();
-        if (f != null) {
+        if (f == null)
+            ScanFailure.record("root_resolution", new java.io.IOException("Source did not resolve"));
+        if (f != null)
+        {
             mCurrentRootUri = f.getUri().toString();
-            if (log.isDebugEnabled()) log.debug("doScan path resolved to:{}", f.getUri().toString());
+            if (log.isDebugEnabled())
+                log.debug("doScan path resolved to:{}", f.getUri().toString());
             ContentResolver cr = getContentResolver();
 
             WifiLock lock = wifiLock;
             boolean lockAcquired = false;
-            if (lock != null) {
+            if (lock != null)
+            {
                 lock.acquire();
                 lockAcquired = true;
             }
 
-            try {
+            try
+            {
                 // send out a sticky broadcast telling the world that we started scanning
                 Intent scannerIntent = new Intent(ArchosMediaIntent.ACTION_VIDEO_SCANNER_SCAN_STARTED, what);
                 scannerIntent.setPackage(ArchosUtils.getGlobalContext().getPackageName());
@@ -860,7 +1144,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
 
                 String path;
                 String upnpUri = null;
-             /*
+                /*
              special case with upnp : we need to get all indexed files of specified host,
              because a specific file can have already been indexed in another folder
              (a file can be in different folders)
@@ -871,39 +1155,51 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
              some can not be listed later because they are in another indexed folder.
              So we have to set  item.needsDelete = false for each
              item that are not in currently listed folder */
-                if ("upnp".equals(f.getUri().getScheme())) {
+                if ("upnp".equals(f.getUri().getScheme()))
+                {
                     path = "upnp://" + f.getUri().getHost() + "/";
                     upnpUri = f.getUri().toString();
                     if (f.isDirectory() && !upnpUri.endsWith("/"))
                         upnpUri = upnpUri + "/";
-                } else {
+                }
+                else
+                {
                     path = f.getUri().toString();
                     if (f.isDirectory() && !path.endsWith("/"))
                         path = path + "/";
                 }
-                if (log.isDebugEnabled()) log.debug("doScan: path identified is {}", path);
+                if (log.isDebugEnabled())
+                    log.debug("doScan: path identified is {}", path);
                 // query database for all files we have already in that directory
                 // also match paths that an earlier release stored percent-encoded (spaces/brackets)
                 // so those rows are reconciled instead of being duplicated
-                String[] selectionArgs = new String[]{path, FileUtils.encodeUri(Uri.parse(path)).toString()};
-                Cursor prescan = cr.query(VideoStoreInternal.FILES_SCANNED, PrescanItem.PROJECTION, IN_FOLDER_SELECT, selectionArgs, null);
+                String[] selectionArgs = new String[] {path, FileUtils.encodeUri(Uri.parse(path)).toString()};
+                Cursor prescan = cr.query(VideoStoreInternal.FILES_SCANNED, PrescanItem.PROJECTION, IN_FOLDER_SELECT,
+                                          selectionArgs, null);
                 // hashmap to contain all knows files + data, keyed by path
-                HashMap<String, PrescanItem> prescanItemsMap = new HashMap<String, NetworkScannerServiceVideo.PrescanItem>();
+                HashMap<String, PrescanItem> prescanItemsMap =
+                    new HashMap<String, NetworkScannerServiceVideo.PrescanItem>();
                 // index by decoded path so a row stored with percent-encoded spaces still matches the
                 // canonical path; when several rows map to the same file keep the oldest one (lowest _id)
-                HashMap<String, PrescanItem> decodedPrescanItemsMap = new HashMap<String, NetworkScannerServiceVideo.PrescanItem>();
-                if (prescan != null) {
-                    while (prescan.moveToNext() && isForeground) {
+                HashMap<String, PrescanItem> decodedPrescanItemsMap =
+                    new HashMap<String, NetworkScannerServiceVideo.PrescanItem>();
+                if (prescan != null)
+                {
+                    while (prescan.moveToNext() && isForeground)
+                    {
                         PrescanItem item = new PrescanItem(prescan);
-                        if (upnpUri != null && !item._data.startsWith(upnpUri)) { // if this isn't in folder about to be listed, we won't need to delete it
+                        if (upnpUri != null && !item._data.startsWith(upnpUri))
+                        { // if this isn't in folder about to be listed, we won't need to delete it
                             item.needsDelete = false;
                         }
-                        if (log.isTraceEnabled()) log.trace("doScan: prescan item._data {}", item._data);
+                        if (log.isTraceEnabled())
+                            log.trace("doScan: prescan item._data {}", item._data);
                         if (item.unique_id != null && !item.unique_id.isEmpty())
                             prescanItemsMap.put(item.unique_id, item);
                         else
                             prescanItemsMap.put(item._data, item);
-                        if (item._data != null) {
+                        if (item._data != null)
+                        {
                             String decodedPath = FileUtils.decodeUri(Uri.parse(item._data));
                             PrescanItem kept = decodedPrescanItemsMap.get(decodedPath);
                             if (kept == null || item._id < kept._id)
@@ -912,7 +1208,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                     }
                     prescan.close();
                 }
-              
+
                 boolean nfoScanEnabled = NfoParser.isNetworkNfoParseEnabled(this);
                 BulkOperationHandler bulkHandler = new BulkOperationHandler(nfoScanEnabled, this);
 
@@ -924,15 +1220,16 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                 final String server = extractSmbServer(f.getUri());
                 final long serverId = getLightIndexServerId(server);
                 FileVisitListener fileVisitListener = new FileVisitListener(
-                        mBlacklist, prescanItemsMap, decodedPrescanItemsMap, nfoScanEnabled, bulkHandler, serverId, this);
+                    mBlacklist, prescanItemsMap, decodedPrescanItemsMap, nfoScanEnabled, bulkHandler, serverId, this);
 
                 FileVisitor.visit(f, RECURSION_LIMIT, fileVisitListener);
                 boolean traversalHadError = fileVisitListener.hadListingError();
 
                 String finalDir = fileVisitListener.getLastNotifiedDirectory();
-                if (finalDir == null) finalDir = f.getUri().toString();
+                if (finalDir == null)
+                    finalDir = f.getUri().toString();
                 updateScanNotification(finalDir, sFilesFoundCount);
-                                  
+
                 // once all files where visited we have inserted, updated or deleted files in the db.
                 // Nfo has also been processed
                 List<MetaFile2> lastPlayedDbs = fileVisitListener.getLastPlayedDbs();
@@ -940,13 +1237,16 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                 int insertCount = bulkHandler.getInsertHandled();
                 int updateCount = bulkHandler.getUpdatesHandled();
                 int deleteCount = bulkHandler.getDeletesHandled();
-                previewAdded = insertCount; previewUpdated = updateCount;
+                previewAdded = insertCount;
+                previewUpdated = updateCount;
                 previewScanEvent(what, traversalHadError ? "partial" : "reconciled");
-                if (log.isDebugEnabled()) log.debug("added:{} modified:{} deleted:{}", insertCount, updateCount, deleteCount);
+                if (log.isDebugEnabled())
+                    log.debug("added:{} modified:{} deleted:{}", insertCount, updateCount, deleteCount);
 
                 ScanIoScope.checkpoint();
                 int newSubs = handleSubtitles(cr);
-                if (log.isDebugEnabled()) log.debug("added subtitles:{}", newSubs);
+                if (log.isDebugEnabled())
+                    log.debug("added subtitles:{}", newSubs);
                 // send a "done" notification
                 WrapperChannelManager.refreshChannels(this);
                 Intent intent = new Intent(ArchosMediaIntent.ACTION_VIDEO_SCANNER_SCAN_FINISHED, what);
@@ -955,11 +1255,20 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
 
                 // and cancel the Notification
                 nm.cancel(NOTIFICATION_ID);
-                if (log.isTraceEnabled()) log.trace("doScan: added:{} modified:{} deleted:{} listed files {}", insertCount, updateCount, deleteCount, mFoundFiles);
-                if (traversalHadError && mRecordOnFailPreference != null) {
-                    PreferenceManager.getDefaultSharedPreferences(this).edit().putInt(mRecordOnFailPreference, -1).commit();
+                if (log.isTraceEnabled())
+                    log.trace("doScan: added:{} modified:{} deleted:{} listed files {}", insertCount, updateCount,
+                              deleteCount, mFoundFiles);
+                if (traversalHadError && mRecordOnFailPreference != null)
+                {
+                    PreferenceManager.getDefaultSharedPreferences(this)
+                        .edit()
+                        .putInt(mRecordOnFailPreference, -1)
+                        .commit();
                 }
-            } catch (SQLiteFullException | SQLiteDiskIOException e) {
+            }
+            catch (SQLiteFullException | SQLiteDiskIOException e)
+            {
+                ScanFailure.record("database_write", e);
                 // Expected storage failure: a bulk insert/update/delete aborted
                 // mid-transaction, typically a full disk (SQLITE_FULL) or a transient
                 // I/O error on low-storage devices. Abort this scan cleanly instead of
@@ -968,14 +1277,21 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                 // finished so the UI does not stay stuck.
                 log.error("doScan: aborting scan of {} due to storage error", what, e);
                 scanHadDbError = true;
-                if (mRecordOnFailPreference != null) {
-                    PreferenceManager.getDefaultSharedPreferences(this).edit().putInt(mRecordOnFailPreference, -1).commit();
+                if (mRecordOnFailPreference != null)
+                {
+                    PreferenceManager.getDefaultSharedPreferences(this)
+                        .edit()
+                        .putInt(mRecordOnFailPreference, -1)
+                        .commit();
                 }
                 Intent intent = new Intent(ArchosMediaIntent.ACTION_VIDEO_SCANNER_SCAN_FINISHED, what);
                 intent.setPackage(ArchosUtils.getGlobalContext().getPackageName());
                 sendBroadcast(intent);
                 nm.cancel(NOTIFICATION_ID);
-            } catch (SQLiteException e) {
+            }
+            catch (SQLiteException e)
+            {
+                ScanFailure.record("database_write", e);
                 // Unexpected database error (not a known storage failure). Abort the scan
                 // cleanly so the batch can still complete and the UI is not left stuck,
                 // but explicitly report it to Sentry so we keep visibility on bugs that the
@@ -983,78 +1299,111 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                 log.error("doScan: aborting scan of {} due to unexpected database error", what, e);
                 io.sentry.Sentry.captureException(e);
                 scanHadDbError = true;
-                if (mRecordOnFailPreference != null) {
-                    PreferenceManager.getDefaultSharedPreferences(this).edit().putInt(mRecordOnFailPreference, -1).commit();
+                if (mRecordOnFailPreference != null)
+                {
+                    PreferenceManager.getDefaultSharedPreferences(this)
+                        .edit()
+                        .putInt(mRecordOnFailPreference, -1)
+                        .commit();
                 }
                 Intent intent = new Intent(ArchosMediaIntent.ACTION_VIDEO_SCANNER_SCAN_FINISHED, what);
                 intent.setPackage(ArchosUtils.getGlobalContext().getPackageName());
                 sendBroadcast(intent);
                 nm.cancel(NOTIFICATION_ID);
-            } finally {
-                if (lockAcquired && lock != null && lock.isHeld()) {
+            }
+            finally
+            {
+                if (lockAcquired && lock != null && lock.isHeld())
+                {
                     lock.release();
                 }
             }
-        } else if(mRecordOnFailPreference!=null){
-            PreferenceManager.getDefaultSharedPreferences(this).edit().putInt(mRecordOnFailPreference, -1).commit();//unable to reach server
+        }
+        else if (mRecordOnFailPreference != null)
+        {
+            PreferenceManager.getDefaultSharedPreferences(this)
+                .edit()
+                .putInt(mRecordOnFailPreference, -1)
+                .commit(); //unable to reach server
         }
 
         // resolved successfully when the target was reachable and no database error occurred
         return new ScanResult((f != null) && !scanHadDbError, scanHadDbError);
     }
 
-    public static String[] formatNotificationBody(String rootUriStr, String currentPathStr) {
-        if (currentPathStr == null || currentPathStr.isEmpty()) {
-            return new String[] { rootUriStr != null ? rootUriStr : "", "/" };
+    public static String[] formatNotificationBody(String rootUriStr, String currentPathStr)
+    {
+        if (currentPathStr == null || currentPathStr.isEmpty())
+        {
+            return new String[] {rootUriStr != null ? rootUriStr : "", "/"};
         }
         String root = (rootUriStr != null && !rootUriStr.isEmpty()) ? rootUriStr : currentPathStr;
 
         String normRoot = root.endsWith("/") && root.length() > 1 ? root.substring(0, root.length() - 1) : root;
-        String normCurrent = currentPathStr.endsWith("/") && currentPathStr.length() > 1 ? currentPathStr.substring(0, currentPathStr.length() - 1) : currentPathStr;
+        String normCurrent = currentPathStr.endsWith("/") && currentPathStr.length() > 1
+                                 ? currentPathStr.substring(0, currentPathStr.length() - 1)
+                                 : currentPathStr;
 
         String shareLine = normRoot;
         String subDirLine = "/";
 
-        if (normCurrent.startsWith(normRoot)) {
+        if (normCurrent.startsWith(normRoot))
+        {
             String rel = normCurrent.substring(normRoot.length());
-            if (!rel.isEmpty()) {
+            if (!rel.isEmpty())
+            {
                 subDirLine = rel.startsWith("/") ? rel : "/" + rel;
             }
-        } else {
-            try {
+        }
+        else
+        {
+            try
+            {
                 Uri uri = Uri.parse(currentPathStr);
                 String scheme = uri.getScheme();
-                if (scheme != null && !scheme.equals("file") && !scheme.equals("content")) {
+                if (scheme != null && !scheme.equals("file") && !scheme.equals("content"))
+                {
                     List<String> segments = uri.getPathSegments();
-                    if (segments != null && !segments.isEmpty()) {
+                    if (segments != null && !segments.isEmpty())
+                    {
                         String shareName = segments.get(0);
                         String host = uri.getHost();
                         int port = uri.getPort();
-                        StringBuilder shareSb = new StringBuilder(scheme).append("://").append(host != null ? host : "");
-                        if (port > 0) shareSb.append(":").append(port);
+                        StringBuilder shareSb =
+                            new StringBuilder(scheme).append("://").append(host != null ? host : "");
+                        if (port > 0)
+                            shareSb.append(":").append(port);
                         shareSb.append("/").append(shareName);
                         shareLine = shareSb.toString();
 
                         StringBuilder subSb = new StringBuilder();
-                        for (int i = 1; i < segments.size(); i++) {
+                        for (int i = 1; i < segments.size(); i++)
+                        {
                             subSb.append("/").append(segments.get(i));
                         }
                         subDirLine = subSb.length() > 0 ? subSb.toString() : "/";
                     }
-                } else {
+                }
+                else
+                {
                     shareLine = currentPathStr;
                 }
-            } catch (Exception e) {
+            }
+            catch (Exception e)
+            {
                 shareLine = currentPathStr;
             }
         }
 
-        return new String[] { shareLine, subDirLine };
+        return new String[] {shareLine, subDirLine};
     }
 
-    void updateScanNotification(String path, int count) {
-        if (nm != null && nb != null) {
-            String title = (count > 0) ? getString(R.string.network_scan_msg) + " (" + count + ")" : getString(R.string.network_scan_msg);
+    void updateScanNotification(String path, int count)
+    {
+        if (nm != null && nb != null)
+        {
+            String title = (count > 0) ? getString(R.string.network_scan_msg) + " (" + count + ")"
+                                       : getString(R.string.network_scan_msg);
             String[] bodyLines = formatNotificationBody(mCurrentRootUri, path);
             String shareLine = bodyLines[0];
             String subDirLine = bodyLines[1];
@@ -1063,15 +1412,18 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
             String bigText = shareLine + "\n" + subDirLine;
 
             nb.setContentTitle(title)
-              .setContentText(contentText)
-              .setStyle(new NotificationCompat.BigTextStyle().bigText(bigText));
+                .setContentText(contentText)
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(bigText));
             nm.notify(NOTIFICATION_ID, nb.build());
         }
     }
 
-    void updateDeleteNotification(String path, int count) {
-        if (nm != null && nb != null) {
-            String title = (count > 0) ? getString(R.string.network_cleanup) + " (" + count + ")" : getString(R.string.network_cleanup);
+    void updateDeleteNotification(String path, int count)
+    {
+        if (nm != null && nb != null)
+        {
+            String title = (count > 0) ? getString(R.string.network_cleanup) + " (" + count + ")"
+                                       : getString(R.string.network_cleanup);
             String[] bodyLines = formatNotificationBody(mCurrentRootUri, path);
             String shareLine = bodyLines[0];
             String subDirLine = bodyLines[1];
@@ -1080,8 +1432,8 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
             String bigText = shareLine + "\n" + subDirLine;
 
             nb.setContentTitle(title)
-              .setContentText(contentText)
-              .setStyle(new NotificationCompat.BigTextStyle().bigText(bigText));
+                .setContentText(contentText)
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(bigText));
             nm.notify(NOTIFICATION_ID, nb.build());
         }
     }
@@ -1089,7 +1441,8 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
     // ---------------------------------------------------------------------- //
     // -- Recursive file scanner magic                                     -- //
     // ---------------------------------------------------------------------- //
-    private static class FileVisitListener implements FileVisitor.Listener {
+    private static class FileVisitListener implements FileVisitor.Listener
+    {
         /**
          * A stale network share can contain many removed files.  Keep each delete
          * transaction comfortably below the five-second input-ANR budget, and
@@ -1110,9 +1463,11 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         private final Blacklist mBlacklist;
 
         public FileVisitListener(Blacklist blacklist, HashMap<String, PrescanItem> prescanItemsMap,
-                HashMap<String, PrescanItem> decodedPrescanItemsMap,
-                boolean nfoScanEnabled, BulkOperationHandler bulkHandler, long serverId, NetworkScannerServiceVideo service) {
-            if (log.isDebugEnabled()) log.debug("FileVisitListener: serverId={}", serverId);
+                                 HashMap<String, PrescanItem> decodedPrescanItemsMap, boolean nfoScanEnabled,
+                                 BulkOperationHandler bulkHandler, long serverId, NetworkScannerServiceVideo service)
+        {
+            if (log.isDebugEnabled())
+                log.debug("FileVisitListener: serverId={}", serverId);
             mBlacklist = blacklist;
             mPrescanItemsMap = prescanItemsMap;
             mDecodedPrescanItemsMap = decodedPrescanItemsMap;
@@ -1123,61 +1478,76 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
             mService = service;
         }
 
-        private boolean mHadListingError;private boolean mUnknownListingError;private final java.util.Set<String> failedDirectories=new java.util.HashSet<>();
+        private boolean mHadListingError;
+        private boolean mUnknownListingError;
+        private final java.util.Set<String> failedDirectories = new java.util.HashSet<>();
 
-        public List<MetaFile2> getLastPlayedDbs() {
+        public List<MetaFile2> getLastPlayedDbs()
+        {
             return mLastPlayedDbs;
         }
 
-        public boolean hadListingError() {
+        public boolean hadListingError()
+        {
             return mHadListingError;
         }
 
         private String mLastNotifiedDirectory = null;
 
-        public String getLastNotifiedDirectory() {
+        public String getLastNotifiedDirectory()
+        {
             return mLastNotifiedDirectory;
         }
 
-        @Override
-        public void onStart(MetaFile2 root) {
+        @Override public void onStart(MetaFile2 root)
+        {
             mStorageId = getStorageId(root.getUri().toString());
-            if (root != null && root.getUri() != null) {
+            if (root != null && root.getUri() != null)
+            {
                 mLastNotifiedDirectory = root.getUri().toString();
             }
         }
 
-        @Override
-        public boolean onFilesList(List<MetaFile2> files){
+        @Override public boolean onFilesList(List<MetaFile2> files)
+        {
             ScanIoScope.checkpoint();
             // directories with a .nomedia file are not scanned
-            for(MetaFile2 file : files){
-                if(file.getName().equals(".nomedia"))
+            for (MetaFile2 file : files)
+            {
+                if (file.getName().equals(".nomedia"))
                     return false;
             }
             return true;
         }
 
-        @Override
-        public boolean onDirectory(MetaFile2 directory) {
+        @Override public boolean onDirectory(MetaFile2 directory)
+        {
             ScanIoScope.checkpoint();
-            if(directory!=null&&SupernovaLibraryPolicy.excluded(mService,directory.getUri()))return false;
-            if (mService != null && directory != null && ProviderDiscoveryGate.excludes(mService, directory.getUri())) return false;
+            if (directory != null && SupernovaLibraryPolicy.excluded(mService, directory.getUri()))
+                return false;
+            if (mService != null && directory != null && ProviderDiscoveryGate.excludes(mService, directory.getUri()))
+                return false;
             // hidden directories are not scanned
-            if (ArchosMediaFile.isHiddenFile(directory)) {
-                if (log.isDebugEnabled()) log.debug("skipping {}, .hidden!", (directory != null ? directory.getName() : "null"));
+            if (ArchosMediaFile.isHiddenFile(directory))
+            {
+                if (log.isDebugEnabled())
+                    log.debug("skipping {}, .hidden!", (directory != null ? directory.getName() : "null"));
                 return false;
             }
 
             // Check if the directory is blacklisted (e.g. #recycle on synology)
-            if (mBlacklist.isDirectoryBlacklisted(directory.getName())) {
-                if (log.isDebugEnabled()) log.debug("skipping {}, blacklisted directory!", directory.getName());
+            if (mBlacklist.isDirectoryBlacklisted(directory.getName()))
+            {
+                if (log.isDebugEnabled())
+                    log.debug("skipping {}, blacklisted directory!", directory.getName());
                 return false;
             }
 
-            if (mService != null && directory != null && directory.getUri() != null) {
+            if (mService != null && directory != null && directory.getUri() != null)
+            {
                 String dirPath = directory.getUri().toString();
-                if (!dirPath.equals(mLastNotifiedDirectory)) {
+                if (!dirPath.equals(mLastNotifiedDirectory))
+                {
                     mLastNotifiedDirectory = dirPath;
                     mService.updateScanNotification(dirPath, sFilesFoundCount);
                 }
@@ -1187,148 +1557,209 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
             return true;
         }
 
-        @Override
-        public void onFile(MetaFile2 file) {
+        @Override public void onFile(MetaFile2 file)
+        {
             ScanIoScope.checkpoint();
-            if(file!=null&&SupernovaLibraryPolicy.excluded(mService,file.getUri()))return;
-            if (mService != null && file != null && ProviderDiscoveryGate.excludes(mService, file.getUri())) return;
-            mFoundFiles ++;
+            if (file != null && SupernovaLibraryPolicy.excluded(mService, file.getUri()))
+                return;
+            if (mService != null && file != null && ProviderDiscoveryGate.excludes(mService, file.getUri()))
+                return;
+            mFoundFiles++;
             int fileType = getFileType(file);
-            if (!isValidType(fileType)) return;
-            if (ArchosMediaFile.isHiddenFile(file)) return;
+            if (!isValidType(fileType))
+                return;
+            if (ArchosMediaFile.isHiddenFile(file))
+                return;
             // shortcut for blacklist check for trailer/sample, full should be isBlacklisted
-            if (mBlacklist.isFilenameBlacklisted(FileUtils.getName(file.getUri()))) return;
+            if (mBlacklist.isFilenameBlacklisted(FileUtils.getName(file.getUri())))
+                return;
             sFilesFoundCount++;
-            if (mService != null) {
+            if (mService != null)
+            {
                 String dirPath = FileUtils.getParentUrl(file.getUri().toString());
-                if (dirPath == null) dirPath = file.getUri().toString();
+                if (dirPath == null)
+                    dirPath = file.getUri().toString();
                 boolean isNewDir = !dirPath.equals(mLastNotifiedDirectory);
                 boolean isCountMilestone = (sFilesFoundCount == 1 || sFilesFoundCount % 25 == 0);
-                if (isNewDir || isCountMilestone) {
+                if (isNewDir || isCountMilestone)
+                {
                     mLastNotifiedDirectory = dirPath;
                     mService.updateScanNotification(dirPath, sFilesFoundCount);
                 }
             }
-            if (log.isTraceEnabled()) log.trace("FileVisitListener.onFile: File {}", file.getUri().toString());
+            if (log.isTraceEnabled())
+                log.trace("FileVisitListener.onFile: File {}", file.getUri().toString());
             String p = file.getUri().toString();
             PrescanItem existingItem = null;
             String uniqueId = "";
             //special case for upnp : use unique id
-            if(file instanceof UpnpFile2){
-                if (log.isDebugEnabled()) log.debug("FileVisitListener.onFile: File is upnp {}", ((UpnpFile2)file).getUniqueHash());
+            if (file instanceof UpnpFile2)
+            {
+                if (log.isDebugEnabled())
+                    log.debug("FileVisitListener.onFile: File is upnp {}", ((UpnpFile2)file).getUniqueHash());
                 uniqueId = ((UpnpFile2)file).getUniqueHash();
                 existingItem = mPrescanItemsMap.get(uniqueId);
             }
-            else{
+            else
+            {
                 existingItem = mPrescanItemsMap.get(p);
-                if (existingItem == null) {
+                if (existingItem == null)
+                {
                     // a row stored by an earlier release may have its path percent-encoded: match on the
                     // decoded path so the file is updated in place instead of being inserted again
                     existingItem = mDecodedPrescanItemsMap.get(FileUtils.decodeUri(file.getUri()));
                 }
                 uniqueId = p;
             }
-            if (log.isTraceEnabled()) log.trace("FileVisitListener.onFile: existingItem {}", existingItem);
-            if ((existingItem) != null) {
+            if (log.isTraceEnabled())
+                log.trace("FileVisitListener.onFile: existingItem {}", existingItem);
+            if ((existingItem) != null)
+            {
                 // file was already scanned, it does not need to be deleted
                 existingItem.needsDelete = false;
-                SupernovaLibraryPolicy.availability(mService,existingItem._id + ArchosMediaCommon.SCANNED_ID_OFFSET,file.getUri(),false);
-                if (log.isTraceEnabled()) log.trace("FileVisitListener.onFile: File isn't new:{}", file.getName());
+                SupernovaLibraryPolicy.availability(mService, existingItem._id + ArchosMediaCommon.SCANNED_ID_OFFSET,
+                                                    file.getUri(), false);
+                if (log.isTraceEnabled())
+                    log.trace("FileVisitListener.onFile: File isn't new:{}", file.getName());
                 // check if it is untouched or needs an update
                 long knownDate = existingItem.date_modified;
                 long newDate = file.lastModified() / 1000;
-                if (Math.abs(knownDate - newDate) > 3 || !file.getUri().toString().equals(existingItem._data)) {
-                    if (log.isDebugEnabled()) log.debug("FileVisitListener.onFile: Updating {}", file.getName());
+                if (Math.abs(knownDate - newDate) > 3 || !file.getUri().toString().equals(existingItem._data))
+                {
+                    if (log.isDebugEnabled())
+                        log.debug("FileVisitListener.onFile: Updating {}", file.getName());
                     // file has changed - add the update
-                    mBulkHandler.addUpdate(new FileScanInfo(file, mStorageId),
-                            existingItem._id);
+                    mBulkHandler.addUpdate(new FileScanInfo(file, mStorageId), existingItem._id);
                 }
-            } else if(!mAlreadyAddedUpnpFiles.contains(uniqueId)){
+            }
+            else if (!mAlreadyAddedUpnpFiles.contains(uniqueId))
+            {
                 // file is new, add as insert
-                if (log.isTraceEnabled()) log.trace("FileVisitListener.onFile: File is new, serverId={}, {}", mServerId, file.getUri().toString());
-                mAlreadyAddedUpnpFiles.add(uniqueId); // needed because main difference with usual indexing : a same file can be found twice in one round
+                if (log.isTraceEnabled())
+                    log.trace("FileVisitListener.onFile: File is new, serverId={}, {}", mServerId,
+                              file.getUri().toString());
+                mAlreadyAddedUpnpFiles.add(
+                    uniqueId); // needed because main difference with usual indexing : a same file can be found twice in one round
                 mBulkHandler.addInsert(new FileScanInfo(file, mStorageId), mServerId);
             }
-            else if (log.isTraceEnabled()) log.trace("FileVisitListener.onFile: File already scanned {}", file.getName());
+            else if (log.isTraceEnabled())
+                log.trace("FileVisitListener.onFile: File already scanned {}", file.getName());
             // nfo are now handled in autoscrapeservice
         }
 
-        @Override
-        public void onDirectorySkipped(MetaFile2 directory) {
-            if(directory==null||directory.getUri()==null){onListingError(directory,new java.io.IOException("Unknown skipped scope"));return;}
-            String scope=SupernovaLibraryPolicy.canonical(directory.getUri());
-            for(PrescanItem item:mPrescanItemsMap.values()){
-                String path=SupernovaLibraryPolicy.canonical(Uri.parse(item._data));
-                if(path.equals(scope)||path.startsWith(scope.endsWith("/")?scope:scope+"/"))item.needsDelete=false;
+        @Override public void onDirectorySkipped(MetaFile2 directory)
+        {
+            if (directory == null || directory.getUri() == null)
+            {
+                onListingError(directory, new java.io.IOException("Unknown skipped scope"));
+                return;
+            }
+            String scope = SupernovaLibraryPolicy.canonical(directory.getUri());
+            for (PrescanItem item : mPrescanItemsMap.values())
+            {
+                String path = SupernovaLibraryPolicy.canonical(Uri.parse(item._data));
+                if (path.equals(scope) || path.startsWith(scope.endsWith("/") ? scope : scope + "/"))
+                    item.needsDelete = false;
             }
         }
 
-        @Override
-        public void onOtherType(MetaFile2 file) {
+        @Override public void onOtherType(MetaFile2 file)
+        {
             // ignored
         }
 
-        @Override
-        public void onStop(MetaFile2 root) {
+        @Override public void onStop(MetaFile2 root)
+        {
             ScanIoScope.checkpoint();
-            if (log.isDebugEnabled()) log.debug("onStop");
+            if (log.isDebugEnabled())
+                log.debug("onStop");
             // An ancestor scan must retain provider-owned descendants even when omitted by traversal.
-            if (mService != null) for (PrescanItem item : mPrescanItemsMap.values()) {
-                if (ProviderDiscoveryGate.excludes(mService, Uri.parse(item._data))) item.needsDelete = false;
-            }
-            if(SupernovaLibraryPolicy.retainsRecords(mService)) {
-                for(PrescanItem item:mPrescanItemsMap.values()) {
-                    if(item.needsDelete&&!mHadListingError&&!SupernovaLibraryPolicy.excluded(mService,Uri.parse(item._data)))
-                        SupernovaLibraryPolicy.availability(mService,item._id + ArchosMediaCommon.SCANNED_ID_OFFSET,Uri.parse(item._data),true);
-                    String scheme=root==null?"":root.getUri().getScheme();
-                    boolean webdav="webdav".equalsIgnoreCase(scheme)||"webdavs".equalsIgnoreCase(scheme);
+            if (mService != null)
+                for (PrescanItem item : mPrescanItemsMap.values())
+                {
+                    if (ProviderDiscoveryGate.excludes(mService, Uri.parse(item._data)))
+                        item.needsDelete = false;
+                }
+            if (SupernovaLibraryPolicy.retainsRecords(mService))
+            {
+                for (PrescanItem item : mPrescanItemsMap.values())
+                {
+                    if (item.needsDelete && !mHadListingError &&
+                        !SupernovaLibraryPolicy.excluded(mService, Uri.parse(item._data)))
+                        SupernovaLibraryPolicy.availability(mService, item._id + ArchosMediaCommon.SCANNED_ID_OFFSET,
+                                                            Uri.parse(item._data), true);
+                    String scheme = root == null ? "" : root.getUri().getScheme();
+                    boolean webdav = "webdav".equalsIgnoreCase(scheme) || "webdavs".equalsIgnoreCase(scheme);
                     // A failed or deliberately bounded traversal retains ALL records.
-                    boolean complete=webdav&&root.isDirectory()&&!mHadListingError&&!Thread.currentThread().isInterrupted();
-                    if(!complete||SupernovaLibraryPolicy.excluded(mService,Uri.parse(item._data)))item.needsDelete=false;
+                    boolean complete =
+                        webdav && root.isDirectory() && !mHadListingError && !Thread.currentThread().isInterrupted();
+                    if (!complete || SupernovaLibraryPolicy.excluded(mService, Uri.parse(item._data)))
+                        item.needsDelete = false;
                 }
                 log.info("Library reconciliation: listingComplete={}", !mHadListingError);
-                if(root!=null){if(!mHadListingError)SupernovaLibraryPolicy.sourceAvailable(mService,root.getUri(),true);else if(mUnknownListingError||failedDirectories.contains(SupernovaLibraryPolicy.canonical(root.getUri())))SupernovaLibraryPolicy.sourceAvailable(mService,root.getUri(),false);}
+                if (root != null)
+                {
+                    if (!mHadListingError)
+                        SupernovaLibraryPolicy.sourceAvailable(mService, root.getUri(), true);
+                    else if (mUnknownListingError ||
+                             failedDirectories.contains(SupernovaLibraryPolicy.canonical(root.getUri())))
+                        SupernovaLibraryPolicy.sourceAvailable(mService, root.getUri(), false);
+                }
             }
             // Count total files that need deletion
             int totalNeedsDelete = 0;
-            for (PrescanItem item : mPrescanItemsMap.values()) {
-                if (item.needsDelete) {
+            for (PrescanItem item : mPrescanItemsMap.values())
+            {
+                if (item.needsDelete)
+                {
                     totalNeedsDelete++;
                 }
             }
 
-            if (totalNeedsDelete > 0) {
-                String path = (root != null) ? root.getUri().toString() : (mService != null ? mService.mCurrentRootUri : null);
+            if (totalNeedsDelete > 0)
+            {
+                String path =
+                    (root != null) ? root.getUri().toString() : (mService != null ? mService.mCurrentRootUri : null);
                 int remaining = totalNeedsDelete;
                 sRemainingDeletes = remaining;
                 sIsDeleting = true;
-                if (mService != null) {
+                if (mService != null)
+                {
                     mService.updateDeleteNotification(path, remaining);
                 }
 
-                try {
+                try
+                {
                     DeleteString deletes = new DeleteString();
-                    for (PrescanItem item : mPrescanItemsMap.values()) {
-                        if (item.needsDelete) {
+                    for (PrescanItem item : mPrescanItemsMap.values())
+                    {
+                        if (item.needsDelete)
+                        {
                             deletes.add(item._id);
-                            if (deletes.getCount() == DELETE_BATCH_SIZE) {
+                            if (deletes.getCount() == DELETE_BATCH_SIZE)
+                            {
                                 remaining -= mBulkHandler.executeDelete(deletes);
                                 sRemainingDeletes = remaining;
-                                if (mService != null) {
+                                if (mService != null)
+                                {
                                     mService.updateDeleteNotification(path, remaining);
                                 }
                                 deletes = new DeleteString();
                             }
                         }
                     }
-                    if (deletes.getCount() > 0) {
+                    if (deletes.getCount() > 0)
+                    {
                         remaining -= mBulkHandler.executeDelete(deletes);
                         sRemainingDeletes = remaining;
-                        if (mService != null) {
+                        if (mService != null)
+                        {
                             mService.updateDeleteNotification(path, remaining);
                         }
                     }
-                } finally {
+                }
+                finally
+                {
                     sIsDeleting = false;
                     sRemainingDeletes = 0;
                 }
@@ -1336,58 +1767,79 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
 
             // force execution of all pending operations
             mBulkHandler.executePending();
-            if(SupernovaLibraryPolicy.retainsRecords(mService)){
-                String scheme=root==null?"":root.getUri().getScheme();boolean webdav="webdav".equalsIgnoreCase(scheme)||"webdavs".equalsIgnoreCase(scheme);
-                log.info("Library reconciliation: source={}, complete={}, removed={}",webdav?"webdav":"other",!mHadListingError&&!Thread.currentThread().isInterrupted(),mBulkHandler.getDeletesHandled());
+            if (SupernovaLibraryPolicy.retainsRecords(mService))
+            {
+                String scheme = root == null ? "" : root.getUri().getScheme();
+                boolean webdav = "webdav".equalsIgnoreCase(scheme) || "webdavs".equalsIgnoreCase(scheme);
+                log.info("Library reconciliation: source={}, complete={}, removed={}", webdav ? "webdav" : "other",
+                         !mHadListingError && !Thread.currentThread().isInterrupted(),
+                         mBulkHandler.getDeletesHandled());
             }
         }
 
-        @Override
-        public void onListingError(MetaFile2 directory, Exception exception) {
+        @Override public void onListingError(MetaFile2 directory, Exception exception)
+        {
             mHadListingError = true;
-            if(directory!=null){failedDirectories.add(SupernovaLibraryPolicy.canonical(directory.getUri()));SupernovaLibraryPolicy.sourceProblem(mService,directory.getUri());}else mUnknownListingError=true;
-            if (directory == null) {
+            if (directory != null)
+            {
+                failedDirectories.add(SupernovaLibraryPolicy.canonical(directory.getUri()));
+                SupernovaLibraryPolicy.sourceProblem(mService, directory.getUri());
+            }
+            else
+                mUnknownListingError = true;
+            if (directory == null)
+            {
                 return;
             }
             String directoryPath = directory.getUri().toString();
             String prefix = directoryPath;
-            if (!prefix.endsWith("/")) {
+            if (!prefix.endsWith("/"))
+            {
                 prefix = prefix + "/";
             }
             String decodedDirectoryPath = FileUtils.decodeUri(directory.getUri());
             String decodedPrefix = decodedDirectoryPath;
-            if (!decodedPrefix.endsWith("/")) {
+            if (!decodedPrefix.endsWith("/"))
+            {
                 decodedPrefix = decodedPrefix + "/";
             }
             log.warn("onListingError: skip deletions under {} due to traversal error", prefix);
-            for (PrescanItem item : mPrescanItemsMap.values()) {
-                if (item._data == null) {
+            for (PrescanItem item : mPrescanItemsMap.values())
+            {
+                if (item._data == null)
+                {
                     continue;
                 }
                 String decodedData = FileUtils.decodeUri(Uri.parse(item._data));
-                if (item._data.equals(directoryPath) || item._data.startsWith(prefix)
-                        || decodedData.equals(decodedDirectoryPath) || decodedData.startsWith(decodedPrefix)) {
+                if (item._data.equals(directoryPath) || item._data.startsWith(prefix) ||
+                    decodedData.equals(decodedDirectoryPath) || decodedData.startsWith(decodedPrefix))
+                {
                     item.needsDelete = false;
                 }
             }
         }
 
         /** checks if the file should be scanned */
-        private static boolean isValidType(int fileType) {
-            if (!SCAN_MEDIA_ONLY) return true;
+        private static boolean isValidType(int fileType)
+        {
+            if (!SCAN_MEDIA_ONLY)
+                return true;
             return ArchosMediaFile.isVideoFileType(fileType) || ArchosMediaFile.isSubtitleFileType(fileType);
         }
 
         /** gets the ArchosMediaFile fileType int */
-        private static int getFileType(MetaFile2 f) {
+        private static int getFileType(MetaFile2 f)
+        {
             MediaFileType mft = ArchosMediaFile.getFileType(f.getExtension());
-            if (mft == null) {
+            if (mft == null)
+            {
                 return -1;
             }
             return mft.fileType;
         }
         /** calculates the storage id for network, offset by a big value */
-        private static int getStorageId(String path) {
+        private static int getStorageId(String path)
+        {
             if (path.startsWith("smb://"))
                 // 0: EXTERNAL_SMB_PATH, 1: EXTERNAL_UPNP_PATH -> "smb://" = 2
                 return getStorageId(2 + ArchosMediaCommon.LIGHT_INDEX_STORAGE_ID_OFFSET);
@@ -1406,18 +1858,21 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                 return getStorageId(8 + ArchosMediaCommon.LIGHT_INDEX_STORAGE_ID_OFFSET);
             else if (path.startsWith("sshj://"))
                 return getStorageId(9 + ArchosMediaCommon.LIGHT_INDEX_STORAGE_ID_OFFSET);
-            else log.warn("path has no valid storage id: {}", path);
+            else
+                log.warn("path has no valid storage id: {}", path);
             return 0;
         }
 
-        public static int getStorageId(int index) {
+        public static int getStorageId(int index)
+        {
             // storage ID is 0x00010001 for primary storage,
             // then 0x00020001, 0x00030001, etc. for secondary storages
             return ((index + 1) << 16) + 16962;
         }
     }
 
-    private static class BulkOperationHandler {
+    private static class BulkOperationHandler
+    {
         // each insert / update thing is ~1kB in size, two separate things
         // roughly 2x 1MB memory consumption
         private static final int BULK_LIMIT_UPSERT = 1024;
@@ -1432,18 +1887,20 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
 
         private int mDeletes;
 
-        public BulkOperationHandler(boolean nfoScanEnabled, Context context) {
+        public BulkOperationHandler(boolean nfoScanEnabled, Context context)
+        {
             ContentResolver cr = context.getContentResolver();
             mCr = cr;
             mUpdateExecutor = new CPOExecutor(VideoStore.AUTHORITY, cr, BULK_LIMIT_UPSERT);
             mInsertExecutor = new BulkInserter(VideoStoreInternal.FILES_SCANNED, cr, BULK_LIMIT_UPSERT);
         }
 
-        public void addUpdate(FileScanInfo update, long fileId) {
+        public void addUpdate(FileScanInfo update, long fileId)
+        {
             ScanIoScope.checkpoint();
             Builder builder = ContentProviderOperation.newUpdate(VideoStoreInternal.FILES_SCANNED);
             builder.withValues(update.toContentValues());
-            builder.withSelection(SELECT_ID, new String[]{ String.valueOf(fileId) });
+            builder.withSelection(SELECT_ID, new String[] {String.valueOf(fileId)});
             mUpdateExecutor.add(builder.build());
         }
 
@@ -1453,59 +1910,73 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
          * clause, so merely queuing multiple delete operations would still keep
          * all groups in one long applyBatch transaction.
          */
-        public int executeDelete(DeleteString deletes) {
+        public int executeDelete(DeleteString deletes)
+        {
             ScanIoScope.checkpoint();
             int deleteCount = deletes.getCount();
-            if (deleteCount > 0) {
+            if (deleteCount > 0)
+            {
                 // Preserve the original ordering: apply discovered-file updates
                 // before removing stale entries, but do not retain the writer
                 // while every stale entry on a large share is deleted.
                 mUpdateExecutor.execute();
 
-                if (log.isDebugEnabled()) log.debug("delete {} stale files", deleteCount);
+                if (log.isDebugEnabled())
+                    log.debug("delete {} stale files", deleteCount);
                 ScanIoScope.checkpoint();
-                int deleted = VideoStoreImportImpl.deleteIdsInOneTransaction(mCr,
-                        VideoStoreInternal.FILES_SCANNED, deletes.getIds(), null, null);
+                int deleted = VideoStoreImportImpl.deleteIdsInOneTransaction(mCr, VideoStoreInternal.FILES_SCANNED,
+                                                                             deletes.getIds(), null, null);
                 mDeletes += deleted;
                 return deleted;
             }
             return 0;
         }
 
-        public void addInsert(FileScanInfo insert, long serverId) {
+        public void addInsert(FileScanInfo insert, long serverId)
+        {
             ScanIoScope.checkpoint();
-            if (log.isDebugEnabled()) log.debug("addInsert: adding in VideoStore and calling executor {} for serverId={}", insert._data, serverId);
+            if (log.isDebugEnabled())
+                log.debug("addInsert: adding in VideoStore and calling executor {} for serverId={}", insert._data,
+                          serverId);
             ContentValues item = insert.toContentValues();
             item.put(VideoStore.Files.FileColumns.ARCHOS_SMB_SERVER, serverId);
             mInsertExecutor.add(item);
         }
 
-        public void executePending() {
+        public void executePending()
+        {
             ScanIoScope.checkpoint();
-            if (log.isDebugEnabled()) log.debug("executePending: process updates");
+            if (log.isDebugEnabled())
+                log.debug("executePending: process updates");
             mUpdateExecutor.execute();
-            if (log.isDebugEnabled()) log.debug("executePending: process inserts");
+            if (log.isDebugEnabled())
+                log.debug("executePending: process inserts");
             ScanIoScope.checkpoint();
             mInsertExecutor.execute();
-            if (log.isDebugEnabled()) log.debug("executePending: done");
+            if (log.isDebugEnabled())
+                log.debug("executePending: done");
         }
 
-        public int getInsertHandled() {
+        public int getInsertHandled()
+        {
             return mInsertExecutor.getInsertCount();
         }
-        public int getUpdatesHandled() {
+        public int getUpdatesHandled()
+        {
             return mUpdateExecutor.getExecutionCount();
         }
-        public int getDeletesHandled() {
+        public int getDeletesHandled()
+        {
             return mDeletes;
         }
-
     }
     // ---------------------------------------------------------------------- //
     // -- Subtitle scanner                                                 -- //
     // ---------------------------------------------------------------------- //
-    private static class SubtitleInfo {
-        public SubtitleInfo(long id, String accessPath, long size) {
+    private static class SubtitleInfo
+    {
+        public SubtitleInfo(long id, String accessPath, long size)
+        {
             this.id = id;
             this.accessPath = accessPath;
             this.nameNoExt = ArchosMediaFile.getFileTitle(accessPath);
@@ -1518,27 +1989,33 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         private final String accessPath;
         private final long size;
 
-        public boolean matchesVideo(String videoNameNoExt) {
+        public boolean matchesVideo(String videoNameNoExt)
+        {
             return nameNoExt.startsWith(videoNameNoExt);
         }
 
         // the diff between video.name & video.name.lang (here: "lang"), leading junk removed
-        private String getLang(String videoNameNoExt) {
+        private String getLang(String videoNameNoExt)
+        {
             String lang = null;
-            if (nameNoExt.startsWith(videoNameNoExt)) {
+            if (nameNoExt.startsWith(videoNameNoExt))
+            {
                 lang = nameNoExt.substring(videoNameNoExt.length());
-                while (lang.length() > 0 && !Character.isLetterOrDigit(lang.charAt(0))) {
+                while (lang.length() > 0 && !Character.isLetterOrDigit(lang.charAt(0)))
+                {
                     lang = lang.substring(1);
                 }
                 lang = lang.trim();
-                if (lang.isEmpty()) {
+                if (lang.isEmpty())
+                {
                     lang = null;
                 }
             }
             return lang;
         }
 
-        public ContentValues getForVideo(long video_id, String videoNameNoExt) {
+        public ContentValues getForVideo(long video_id, String videoNameNoExt)
+        {
             ContentValues ret = new ContentValues();
             ret.put(VideoStore.Subtitle.SubtitleColumns.VIDEO_ID, Long.valueOf(video_id));
             ret.put(VideoStore.Subtitle.SubtitleColumns.FILE_ID, Long.valueOf(id));
@@ -1551,18 +2028,20 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
 
     private static final Uri SUBS_URI = VideoStore.Subtitle.CONTENT_URI;
     private static final String[] PROJ_ID_DATA_SIZE = {
-        BaseColumns._ID,                        // 0
-        VideoStore.MediaColumns.DATA,           // 1
-        VideoStore.MediaColumns.SIZE,           // 2
-        VideoStore.Files.FileColumns.BUCKET_ID, // 3
-        VideoStore.Files.FileColumns.MEDIA_TYPE,// 4
+        BaseColumns._ID,                         // 0
+        VideoStore.MediaColumns.DATA,            // 1
+        VideoStore.MediaColumns.SIZE,            // 2
+        VideoStore.Files.FileColumns.BUCKET_ID,  // 3
+        VideoStore.Files.FileColumns.MEDIA_TYPE, // 4
     };
     // all videos and subtitles that are in a bucket that has subtitles ( type 5 )
-    private static final String SEL_VIDS_N_SUBS = "bucket_id IN ( SELECT bucket_id FROM files WHERE media_type = 5 )" +
-            " AND (media_type = 3 OR media_type = 5)";
-    private static final String SEL_NEW_VIDS_N_SUBS = SEL_VIDS_N_SUBS + " AND _id NOT IN (SELECT file_id FROM subtitles)";
+    private static final String SEL_VIDS_N_SUBS = "bucket_id IN ( SELECT bucket_id FROM files WHERE media_type = 5 )"
+                                                  + " AND (media_type = 3 OR media_type = 5)";
+    private static final String SEL_NEW_VIDS_N_SUBS =
+        SEL_VIDS_N_SUBS + " AND _id NOT IN (SELECT file_id FROM subtitles)";
 
-    private static int handleSubtitles(ContentResolver cr) {
+    private static int handleSubtitles(ContentResolver cr)
+    {
         Uri uri = VideoStore.Files.getContentUri("external");
         String sortOrder = VideoStore.Video.VideoColumns.BUCKET_ID;
         // videos need name and id
@@ -1573,18 +2052,22 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         List<ContentValues> inserts = new ArrayList<ContentValues>();
 
         Cursor c = null;
-        try {
+        try
+        {
             c = cr.query(uri, PROJ_ID_DATA_SIZE, SEL_NEW_VIDS_N_SUBS, null, sortOrder);
-            if (c != null) {
+            if (c != null)
+            {
                 String lastBucket = null;
-                while (c.moveToNext() & isForeground) {
+                while (c.moveToNext() & isForeground)
+                {
                     long id = c.getLong(0);
                     String file = c.getString(1);
                     long size = c.getLong(2);
                     String bucketId = c.getString(3);
                     int mediaType = c.getInt(4);
                     // if bucket switches, handle old bucket
-                    if (!bucketId.equals(lastBucket)) {
+                    if (!bucketId.equals(lastBucket))
+                    {
                         handleSubtitleBucket(videos, subs, inserts);
                         // update current bucket & empty lists
                         lastBucket = bucketId;
@@ -1592,30 +2075,37 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                         subs.clear();
                     }
                     // add videos & subtitles to their lists
-                    switch (mediaType) {
-                        case VideoStore.Files.FileColumns.MEDIA_TYPE_VIDEO:
-                            videos.add(Pair.create(ArchosMediaFile.getFileTitle(file), Long.valueOf(id)));
-                            break;
-                        case VideoStore.Files.FileColumns.MEDIA_TYPE_SUBTITLE:
-                            subs.add(new SubtitleInfo(id, file, size));
-                            break;
-                        default:
-                            // should be impossible
-                            log.error("Bad MediaType:{} when scanning videos and subtitles", mediaType);
-                            break;
+                    switch (mediaType)
+                    {
+                    case VideoStore.Files.FileColumns.MEDIA_TYPE_VIDEO:
+                        videos.add(Pair.create(ArchosMediaFile.getFileTitle(file), Long.valueOf(id)));
+                        break;
+                    case VideoStore.Files.FileColumns.MEDIA_TYPE_SUBTITLE:
+                        subs.add(new SubtitleInfo(id, file, size));
+                        break;
+                    default:
+                        // should be impossible
+                        log.error("Bad MediaType:{} when scanning videos and subtitles", mediaType);
+                        break;
                     }
                 }
             }
-        } catch (Exception e) {
+        }
+        catch (Exception e)
+        {
             log.error("Error querying subtitles", e);
-        } finally {
-            if (c != null) c.close();
+        }
+        finally
+        {
+            if (c != null)
+                c.close();
         }
         // handle any remaining videos and subtitles
         handleSubtitleBucket(videos, subs, inserts);
 
         // insert new subtitle associations
-        if (inserts.size() > 0) {
+        if (inserts.size() > 0)
+        {
             ContentValues[] values = new ContentValues[inserts.size()];
             values = inserts.toArray(values);
             ScanIoScope.checkpoint();
@@ -1624,15 +2114,19 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         return 0;
     }
 
-    private static void handleSubtitleBucket(List<Pair<String, Long>> videos,
-            List<SubtitleInfo> subs, List<ContentValues> inserts) {
+    private static void handleSubtitleBucket(List<Pair<String, Long>> videos, List<SubtitleInfo> subs,
+                                             List<ContentValues> inserts)
+    {
         // no need to iterate over videos when there are no subs
         if (subs.size() == 0)
             return;
         // for each video check all subs
-        for (Pair<String,Long> video : videos) {
-            for (SubtitleInfo subtitle : subs) {
-                if (subtitle.matchesVideo(video.first)) {
+        for (Pair<String, Long> video : videos)
+        {
+            for (SubtitleInfo subtitle : subs)
+            {
+                if (subtitle.matchesVideo(video.first))
+                {
                     inserts.add(subtitle.getForVideo(video.second, video.first));
                 }
             }
@@ -1646,8 +2140,10 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
     /**
      * transforms '/mnt/network/smb/GROUP/SERVER/..' into 'GROUP/SERVER'
      */
-    public static String extractSmbServer(Uri uri) {
-        if (!FileUtils.isLocal(uri)) {
+    public static String extractSmbServer(Uri uri)
+    {
+        if (!FileUtils.isLocal(uri))
+        {
             //special for smb :
             //for
             /*if(uri.getScheme().equals("smb://")){
@@ -1663,8 +2159,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
 
             }
             else*/
-                return uri.getScheme()+"://"+uri.getHost()+(uri.getPort()!=-1?":"+uri.getPort():"");
-
+            return uri.getScheme() + "://" + uri.getHost() + (uri.getPort() != -1 ? ":" + uri.getPort() : "");
         }
         // this should not happen but we need to return some identifier
         // results in "/mnt/network/smb" considered the smb server.
@@ -1676,15 +2171,18 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         BaseColumns._ID,
     };
     /** query database to find a certain server id, if it does not exist it is created in the database */
-    private long getLightIndexServerId (String server) {
+    private long getLightIndexServerId(String server)
+    {
         Uri uri = VideoStore.SmbServer.getContentUri();
         ContentResolver cr = getContentResolver();
-        String[] selectionArgs = new String[] { server };
+        String[] selectionArgs = new String[] {server};
         Cursor c = cr.query(uri, ID_PROJECTION, SMB_SERVER_SELECTION, selectionArgs, null);
-        if (c != null) {
+        if (c != null)
+        {
             Boolean returnResult = false;
             long result = -1;
-            if (c.moveToFirst()) {
+            if (c.moveToFirst())
+            {
                 // server is present
                 returnResult = true;
                 result = c.getLong(0);
@@ -1701,11 +2199,15 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         long id = 0;
         ScanIoScope.checkpoint();
         Uri result = cr.insert(uri, cv);
-        if (result != null) {
+        if (result != null)
+        {
             String idString = FileUtils.getName(result);
-            try {
+            try
+            {
                 id = Long.parseLong(idString);
-            } catch (NumberFormatException e) {
+            }
+            catch (NumberFormatException e)
+            {
                 log.error("Could not insert new SMB Servers", e);
             }
         }
@@ -1716,7 +2218,8 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
      * class that holds info about data in database<p>
      * _id, _data, date_modified
      **/
-    private static class PrescanItem {
+    private static class PrescanItem
+    {
         public static String[] PROJECTION = new String[] {
             BaseColumns._ID,
             MediaColumns.DATA,
@@ -1731,13 +2234,17 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         // if false then file stayed untouched
         public boolean needsDelete = true;
 
-        public PrescanItem(Cursor c) {
-            if (c != null && !c.isClosed() && c.getCount() > 0) {
+        public PrescanItem(Cursor c)
+        {
+            if (c != null && !c.isClosed() && c.getCount() > 0)
+            {
                 _id = c.getLong(0);
                 _data = c.getString(1);
                 date_modified = c.getLong(2);
                 unique_id = c.getString(3);
-            } else {
+            }
+            else
+            {
                 _id = -1;
                 _data = null;
                 date_modified = -1;
@@ -1747,7 +2254,8 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
     }
 
     /** class that contains scanned information for a file */
-    private static class FileScanInfo {
+    private static class FileScanInfo
+    {
         public String _data;
         public String _display_name;
         public long _size;
@@ -1770,19 +2278,22 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         private static final int FORMAT_UNDEFINED = 0x3000;
         private static final int FORMAT_ASSOCIATION = 0x3001;
 
-        public FileScanInfo(MetaFile2 f, long storageId) {
-            if (f == null ) {
+        public FileScanInfo(MetaFile2 f, long storageId)
+        {
+            if (f == null)
+            {
                 log.error("Not exists / null:{}", f);
                 return;
             }
             boolean isDir = f.isDirectory();
             Uri parentUri = FileUtils.getParentUrl(f.getUri());
-            if (parentUri == null) {
+            if (parentUri == null)
+            {
                 parentUri = Uri.parse("/");
             }
             _data = f.getUri().toString();
             _display_name = f.getName();
-            if(f instanceof UpnpFile2)
+            if (f instanceof UpnpFile2)
                 unique_id = ((UpnpFile2)f).getUniqueHash();
             else
                 unique_id = "";
@@ -1800,24 +2311,37 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
             // do not want that - it's slow
             parent = -1;
             int fileType = mft != null ? mft.fileType : 0;
-            if (ArchosMediaFile.isAudioFileType(fileType)) {
+            if (ArchosMediaFile.isAudioFileType(fileType))
+            {
                 media_type = FileColumns.MEDIA_TYPE_AUDIO;
-            } else if (ArchosMediaFile.isVideoFileType(fileType)) {
+            }
+            else if (ArchosMediaFile.isVideoFileType(fileType))
+            {
                 media_type = FileColumns.MEDIA_TYPE_VIDEO;
-            } else if (ArchosMediaFile.isImageFileType(fileType)) {
+            }
+            else if (ArchosMediaFile.isImageFileType(fileType))
+            {
                 media_type = FileColumns.MEDIA_TYPE_IMAGE;
-            } else if (ArchosMediaFile.isPlayListFileType(fileType)) {
+            }
+            else if (ArchosMediaFile.isPlayListFileType(fileType))
+            {
                 media_type = FileColumns.MEDIA_TYPE_PLAYLIST;
-            } else if (ArchosMediaFile.isSubtitleFileType(fileType)) {
+            }
+            else if (ArchosMediaFile.isSubtitleFileType(fileType))
+            {
                 media_type = FileColumns.MEDIA_TYPE_SUBTITLE;
-            } else {
+            }
+            else
+            {
                 media_type = 0;
             }
             storage_id = storageId;
 
-            if (media_type == FileColumns.MEDIA_TYPE_VIDEO) {
+            if (media_type == FileColumns.MEDIA_TYPE_VIDEO)
+            {
                 /* Extract some info from the file name */
-                VideoNameProcessor.ExtractedInfo nameInfo = VideoNameProcessor.extractInfoFromPath(f.getUri().toString());
+                VideoNameProcessor.ExtractedInfo nameInfo =
+                    VideoNameProcessor.extractInfoFromPath(f.getUri().toString());
                 video_stereo = nameInfo.stereoType;
                 video_definition = nameInfo.definition;
                 videoFormat = nameInfo.videoFormat;
@@ -1825,7 +2349,8 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
             }
         }
 
-        public ContentValues toContentValues() {
+        public ContentValues toContentValues()
+        {
             ContentValues cv = new ContentValues();
 
             cv.put(MediaColumns.DATA, _data);
@@ -1853,7 +2378,8 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
     private static final String WHERE_BUCKET = VideoColumns.BUCKET_ID + "=?";
 
     // ----------------- nfo file parsing --------------------------------
-    private int handleNfoFiles(List<NfoParser.NfoFile> nfoFiles) {
+    private int handleNfoFiles(List<NfoParser.NfoFile> nfoFiles)
+    {
         int handled = 0;
 
         if (nfoFiles == null)
@@ -1861,11 +2387,14 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
 
         NfoParser.ImportContext importContext = new NfoParser.ImportContext();
         ContentResolver cr = getContentResolver();
-        for (NfoParser.NfoFile nfo : nfoFiles) {
+        for (NfoParser.NfoFile nfo : nfoFiles)
+        {
             // skip parsing if file has info already
-            if (!hasScraperInfo(nfo.videoFile, cr)) {
+            if (!hasScraperInfo(nfo.videoFile, cr))
+            {
                 BaseTags tag = NfoParser.getTagForFile(nfo, this, importContext);
-                if (tag != null) {
+                if (tag != null)
+                {
                     tag.save(this, nfo.videoFile);
                     handled++;
                 }
@@ -1875,13 +2404,16 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
     }
 
     private static final String WHERE_FILE = VideoStore.MediaColumns.DATA + "=?";
-    private static final String[] PROJECT_ID = { BaseColumns._ID, VideoStore.Video.VideoColumns.ARCHOS_MEDIA_SCRAPER_ID };
-    private static boolean hasScraperInfo(Uri video, ContentResolver cr) {
+    private static final String[] PROJECT_ID = {BaseColumns._ID, VideoStore.Video.VideoColumns.ARCHOS_MEDIA_SCRAPER_ID};
+    private static boolean hasScraperInfo(Uri video, ContentResolver cr)
+    {
         boolean result = false;
-        String[] selectionArgs = { video.toString() };
+        String[] selectionArgs = {video.toString()};
         Cursor c = cr.query(VideoStore.Video.Media.EXTERNAL_CONTENT_URI, PROJECT_ID, WHERE_FILE, selectionArgs, null);
-        if (c != null) {
-            if (c.moveToFirst()) {
+        if (c != null)
+        {
+            if (c.moveToFirst())
+            {
                 // if ScraperID > 0
                 if (c.getInt(1) > 0)
                     result = true;
@@ -1891,12 +2423,15 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         return result;
     }
 
-    private boolean isHandlerThreadAlive() {
+    private boolean isHandlerThreadAlive()
+    {
         return mHandlerThread != null && mHandlerThread.isAlive();
     }
 
-    public void cleanup() {
-        if (log.isDebugEnabled()) log.debug("cleanup");
+    public void cleanup()
+    {
+        if (log.isDebugEnabled())
+            log.debug("cleanup");
         mClosing = true;
         NetworkScanLedger.cancelOwner(this);
         mScanExecutor.shutdownNow();
@@ -1904,20 +2439,24 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         mFollowUpScans.clear();
         isForeground = false;
         // Stop the handler thread safely
-        if (mHandlerThread != null) {
+        if (mHandlerThread != null)
+        {
             mHandlerThread.quitSafely(); // Safely quit the handler thread
         }
-        if (mScanThread != null) {
+        if (mScanThread != null)
+        {
             mScanThread.interrupt();
             mScanThread = null;
         }
-        if (mRemoveFilesThread != null) {
+        if (mRemoveFilesThread != null)
+        {
             mRemoveFilesThread.interrupt();
             mRemoveFilesThread = null;
         }
         //stop Upnp service if on background
         UpnpServiceManager.getSingleton(this).releaseStopLock();
-        if(! isForeground){
+        if (!isForeground)
+        {
             UpnpServiceManager.stopServiceIfLaunched();
         }
         // Release any acquired locks (e.g., WifiLock)
@@ -1932,26 +2471,33 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         nm.cancel(NOTIFICATION_ID);
     }
 
-    @Override
-    public void onStop(LifecycleOwner owner) {
+    @Override public void onStop(LifecycleOwner owner)
+    {
         // App in background
         int pendingScans = com.archos.mediascraper.AutoScrapeService.getNetworkScanCount();
-        if (log.isDebugEnabled()) log.debug("onStop: LifecycleOwner app in background, pendingScans={}", pendingScans);
+        if (log.isDebugEnabled())
+            log.debug("onStop: LifecycleOwner app in background, pendingScans={}", pendingScans);
         isForeground = false;
         // Only stop service if there are no pending network scans
-        if (pendingScans == 0) {
-            if (log.isDebugEnabled()) log.debug("onStop: no pending scans, stopping service");
+        if (pendingScans == 0)
+        {
+            if (log.isDebugEnabled())
+                log.debug("onStop: no pending scans, stopping service");
             cleanup();
             stopSelf();
-        } else {
-            if (log.isDebugEnabled()) log.debug("onStop: {} pending scans, keeping service alive", pendingScans);
+        }
+        else
+        {
+            if (log.isDebugEnabled())
+                log.debug("onStop: {} pending scans, keeping service alive", pendingScans);
         }
     }
 
-    @Override
-    public void onStart(LifecycleOwner owner) {
+    @Override public void onStart(LifecycleOwner owner)
+    {
         // App in foreground
-        if (log.isDebugEnabled()) log.debug("onStart: LifecycleOwner app in foreground");
+        if (log.isDebugEnabled())
+            log.debug("onStart: LifecycleOwner app in foreground");
         isForeground = true;
     }
 }

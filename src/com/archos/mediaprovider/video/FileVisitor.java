@@ -14,12 +14,10 @@
 
 package com.archos.mediaprovider.video;
 
-
 import com.archos.filecorelibrary.MetaFile2;
 import com.archos.filecorelibrary.AuthenticationException;
 import com.jcraft.jsch.JSchException;
 import com.jcraft.jsch.SftpException;
-
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,11 +25,13 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.util.List;
 
-public class FileVisitor {
+public class FileVisitor
+{
 
     private static final Logger log = LoggerFactory.getLogger(FileVisitor.class);
 
-    public interface Listener {
+    public interface Listener
+    {
         /** called when visiting started */
         void onStart(MetaFile2 root);
         /** called for every directory, return true if this directory should be visited */
@@ -46,22 +46,27 @@ public class FileVisitor {
         void onStop(MetaFile2 root);
 
         /** A skipped scope is incomplete unless the consumer explicitly protects its records. */
-        default void onDirectorySkipped(MetaFile2 directory) {
+        default void onDirectorySkipped(MetaFile2 directory)
+        {
             onListingError(directory, new IOException("Directory traversal incomplete"));
         }
 
         /** called when directory listing fails; default no-op */
-        default void onListingError(MetaFile2 directory, Exception exception) {
+        default void onListingError(MetaFile2 directory, Exception exception)
+        {
             /* optional override */
         }
     }
 
-    private FileVisitor() {
+    private FileVisitor()
+    {
         /* empty */
     }
 
-    public static void visit(MetaFile2 root, int recursionLimit, Listener listener) {
-        if (listener != null) {
+    public static void visit(MetaFile2 root, int recursionLimit, Listener listener)
+    {
+        if (listener != null)
+        {
             listener.onStart(root);
             /*
                 before starting to visit, we should check if a parent of this file is within a folder with a .nomedia
@@ -71,47 +76,90 @@ public class FileVisitor {
         }
     }
 
-    private static void recurse(MetaFile2 file, Listener listener, int recursionLimit) {
-        if (Thread.currentThread().isInterrupted()) {
-            listener.onListingError(file, new IOException("Scan interrupted"));return;
+    private static void recurse(MetaFile2 file, Listener listener, int recursionLimit)
+    {
+        if (Thread.currentThread().isInterrupted())
+        {
+            listener.onListingError(file, new IOException("Scan interrupted"));
+            return;
         }
-        if (recursionLimit < 0) {
+        if (recursionLimit < 0)
+        {
             listener.onListingError(file, new IOException("Scan depth limit"));
             return;
         }
-        if (file != null) {
-            if (file.isDirectory()) {
-                if (!listener.onDirectory(file)) {listener.onDirectorySkipped(file);} else if (recursionLimit > 0) {
-                    try {
-                        List<MetaFile2> files  = file.getRawListerInstance().getFileList();
-                        if (files != null) {
+        if (file != null)
+        {
+            if (file.isDirectory())
+            {
+                if (!listener.onDirectory(file))
+                {
+                    listener.onDirectorySkipped(file);
+                }
+                else if (recursionLimit > 0)
+                {
+                    try
+                    {
+                        List<MetaFile2> files = file.getRawListerInstance().getFileList();
+                        if (files != null)
+                        {
                             if (listener.onFilesList(files))
-                                for (MetaFile2 subFile : files) {
+                                for (MetaFile2 subFile : files)
+                                {
                                     recurse(subFile, listener, recursionLimit - 1);
                                 }
-                            else listener.onDirectorySkipped(file);
-                        } else listener.onListingError(file, new IOException("Incomplete listing"));
-                    } catch (IOException e) {
-                        if (log.isTraceEnabled()) log.error("recurse: IOException for {}", file.getName(), e);
-                        else log.error("recurse: IOException for {}", file.getName());
-                        listener.onListingError(file, e);
-                    } catch (AuthenticationException e) {
-                        if (log.isTraceEnabled()) log.error("recurse: AuthenticationException for {}", file.getName(), e);
-                        else log.error("recurse: AuthenticationException for {}", file.getName());
-                        listener.onListingError(file, e);
-                    } catch (SftpException e) {
-                        if (log.isTraceEnabled()) log.error("recurse: SftpException for {}", file.getName(), e);
-                        else log.error("recurse: SftpException for {}", file.getName());
-                        listener.onListingError(file, e);
-                    } catch (JSchException e) {
-                        if (log.isTraceEnabled()) log.error("recurse: JSchException for {}", file.getName(), e);
-                        else log.error("recurse: JSchException for {}", file.getName());
+                            else
+                                listener.onDirectorySkipped(file);
+                        }
+                        else
+                            listener.onListingError(file, new IOException("Incomplete listing"));
+                    }
+                    catch (IOException e)
+                    {
+                        if (log.isTraceEnabled())
+                            log.error("recurse: IOException for {}", file.getName(), e);
+                        else
+                            log.error("recurse: IOException for {}", file.getName());
+                        ScanFailure.record("directory_listing", e);
                         listener.onListingError(file, e);
                     }
-                } else listener.onListingError(file, new IOException("Directory traversal incomplete"));
-            } else if (file.isFile()) {
+                    catch (AuthenticationException e)
+                    {
+                        if (log.isTraceEnabled())
+                            log.error("recurse: AuthenticationException for {}", file.getName(), e);
+                        else
+                            log.error("recurse: AuthenticationException for {}", file.getName());
+                        ScanFailure.record("directory_listing", e);
+                        listener.onListingError(file, e);
+                    }
+                    catch (SftpException e)
+                    {
+                        if (log.isTraceEnabled())
+                            log.error("recurse: SftpException for {}", file.getName(), e);
+                        else
+                            log.error("recurse: SftpException for {}", file.getName());
+                        ScanFailure.record("directory_listing", e);
+                        listener.onListingError(file, e);
+                    }
+                    catch (JSchException e)
+                    {
+                        if (log.isTraceEnabled())
+                            log.error("recurse: JSchException for {}", file.getName(), e);
+                        else
+                            log.error("recurse: JSchException for {}", file.getName());
+                        ScanFailure.record("directory_listing", e);
+                        listener.onListingError(file, e);
+                    }
+                }
+                else
+                    listener.onListingError(file, new IOException("Directory traversal incomplete"));
+            }
+            else if (file.isFile())
+            {
                 listener.onFile(file);
-            } else {
+            }
+            else
+            {
                 listener.onOtherType(file);
                 listener.onListingError(file, new IOException("Unresolved entry"));
             }

@@ -55,7 +55,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Created by alexandre on 26/06/15.
  */
-public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLifecycleObserver {
+public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLifecycleObserver
+{
 
     private static final Logger log = LoggerFactory.getLogger(NetworkAutoRefresh.class);
 
@@ -67,7 +68,8 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
     private static Application mApplication;
 
     public static final String ACTION_RESCAN_INDEXED_FOLDERS = "com.archos.mediaprovider.video.NetworkAutoRefresh";
-    public static final String ACTION_FORCE_RESCAN_INDEXED_FOLDERS = "com.archos.mediaprovider.video.NetworkAutoRefresh_force";
+    public static final String ACTION_FORCE_RESCAN_INDEXED_FOLDERS =
+        "com.archos.mediaprovider.video.NetworkAutoRefresh_force";
 
     private static final String AUTO_RESCAN_ON_APP_RESTART = "auto_rescan_on_app_restart";
 
@@ -78,170 +80,240 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
     public static final int AUTO_RESCAN_ERROR_UNABLE_TO_REACH_HOST = -1;
     public static final int AUTO_RESCAN_ERROR_NO_WIFI = -2;
 
-    @Override
-    public void onReceive(Context context, Intent intent) {
+    @Override public void onReceive(Context context, Intent intent)
+    {
 
-        if(intent.getAction().equals(Intent.ACTION_BOOT_COMPLETED)) {
+        if (intent.getAction().equals(Intent.ACTION_BOOT_COMPLETED))
+        {
             //reset alarm on boot
-            int startingTime = PreferenceManager.getDefaultSharedPreferences(context).getInt(AUTO_RESCAN_STARTING_TIME_PREF, -1);
-            int periode = PreferenceManager.getDefaultSharedPreferences(context).getInt(AUTO_RESCAN_PERIOD,-1);
-            if(startingTime!=-1&&periode>0){
-                NetworkScannerUtil.scheduleNewRescan(context,startingTime,periode,false);
+            int startingTime =
+                PreferenceManager.getDefaultSharedPreferences(context).getInt(AUTO_RESCAN_STARTING_TIME_PREF, -1);
+            int periode = PreferenceManager.getDefaultSharedPreferences(context).getInt(AUTO_RESCAN_PERIOD, -1);
+            if (startingTime != -1 && periode > 0)
+            {
+                NetworkScannerUtil.scheduleNewRescan(context, startingTime, periode, false);
             }
             //start rescan if lastscan + period < current time (when has booted after scheduled time)
         }
-        else if(intent.getAction().equals(ACTION_RESCAN_INDEXED_FOLDERS)||
-                intent.getAction().equals(ACTION_FORCE_RESCAN_INDEXED_FOLDERS)) {
+        else if (intent.getAction().equals(ACTION_RESCAN_INDEXED_FOLDERS) ||
+                 intent.getAction().equals(ACTION_FORCE_RESCAN_INDEXED_FOLDERS))
+        {
             // goAsync keeps the BroadcastReceiver context alive until finish() is called,
             // allowing the DB queries inside handleRescan to run on a background thread.
             final PendingResult pendingResult = goAsync();
             new Thread(() -> {
-                try {
+                try
+                {
                     handleRescan(context, intent);
-                } finally {
+                }
+                finally
+                {
                     pendingResult.finish();
                 }
             }, "NetworkAutoRefresh-bg").start();
         }
     }
 
-    private void handleRescan(Context context, Intent intent) {
-        if (!sRescanInProgress.compareAndSet(false, true)) {
-            if (log.isDebugEnabled()) log.debug("handleRescan: rescan already in progress, skipping duplicate intent");
+    private void handleRescan(Context context, Intent intent)
+    {
+        if (!sRescanInProgress.compareAndSet(false, true))
+        {
+            if (log.isDebugEnabled())
+                log.debug("handleRescan: rescan already in progress, skipping duplicate intent");
             return;
         }
-        try {
+        try
+        {
             doRescan(context, intent);
-        } finally {
+        }
+        finally
+        {
             sRescanInProgress.set(false);
         }
     }
 
-    private void doRescan(Context context, Intent intent) {
+    private void doRescan(Context context, Intent intent)
+    {
         SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(context);
         /*
             do not scan if auto scan and already scan lately (for example on restart of device) or if already scanning
          */
-        if(((pref.getInt(AUTO_RESCAN_PERIOD,0)<=0)
-                &&!intent.getAction().equals(ACTION_FORCE_RESCAN_INDEXED_FOLDERS))
-                || com.archos.mediaprovider.video.NetworkScannerServiceVideo.isScannerAlive()
-                // A batch may be counted but not yet "alive" during the initial delayed-broadcast
-                // window; skip so an overlapping refresh cannot reset a valid active batch.
-                || AutoScrapeService.getNetworkScanCount() > 0
-                ) {
+        if (((pref.getInt(AUTO_RESCAN_PERIOD, 0) <= 0) &&
+             !intent.getAction().equals(ACTION_FORCE_RESCAN_INDEXED_FOLDERS)) ||
+            com.archos.mediaprovider.video.NetworkScannerServiceVideo.isScannerAlive()
+            // A batch may be counted but not yet "alive" during the initial delayed-broadcast
+            // window; skip so an overlapping refresh cannot reset a valid active batch.
+            || AutoScrapeService.getNetworkScanCount() > 0)
+        {
             SimpleDateFormat sdf = new SimpleDateFormat("MM/dd/yyyy HH:mm:ss.SSS");
             Date dt = new Date();
             String S = sdf.format(dt);
-            if (log.isDebugEnabled()) log.debug("onReceive: skipping rescan : {} period = {} is scanning ? {}", S, pref.getInt(AUTO_RESCAN_PERIOD, 0), String.valueOf(com.archos.mediaprovider.video.NetworkScannerReceiver.isScannerWorking()));
+            if (log.isDebugEnabled())
+                log.debug("onReceive: skipping rescan : {} period = {} is scanning ? {}", S,
+                          pref.getInt(AUTO_RESCAN_PERIOD, 0),
+                          String.valueOf(com.archos.mediaprovider.video.NetworkScannerReceiver.isScannerWorking()));
             return;
         }
-        if (log.isDebugEnabled()) log.debug("onReceive: received rescan intent");
+        if (log.isDebugEnabled())
+            log.debug("onReceive: received rescan intent");
         // Use getRescanUris() which opens a local DatabaseHelper, copies results, and closes:
         // avoids touching the singleton ShortcutDbAdapter.VIDEO mDb from a background thread.
-        List<Uri> toUpdate = ShortcutDbAdapter.VIDEO.getRescanUris(context);
-        for (Uri uri : toUpdate) {
-            if (log.isDebugEnabled()) log.debug("onReceive: add to scan list {}", uri);
+        List<Uri> toUpdate = traversalRoots(context, ShortcutDbAdapter.VIDEO.getRescanUris(context));
+        for (Uri uri : toUpdate)
+        {
+            if (log.isDebugEnabled())
+                log.debug("onReceive: add to scan list {}", uri);
         }
-        if(NetworkState.isLocalNetworkConnectedOrVpnMobileEnabled(context) || NetworkState.isNetworkConnected(context)) {
-            PreferenceManager.getDefaultSharedPreferences(context).edit().putInt(AUTO_RESCAN_ERROR, 0).commit();//reset error
+        if (NetworkState.isLocalNetworkConnectedOrVpnMobileEnabled(context) || NetworkState.isNetworkConnected(context))
+        {
+            PreferenceManager.getDefaultSharedPreferences(context)
+                .edit()
+                .putInt(AUTO_RESCAN_ERROR, 0)
+                .commit(); //reset error
             // Resolve the eligible folders AND run their (potentially failing) protocol setup
             // up front, before the batch is started. This way the whole batch membership is
             // known and fully prepared before any member is registered, so a registered member
             // can never be left without a scheduled request (which would strand the batch).
             List<Uri> eligible = new ArrayList<>();
-            for (Uri uri : toUpdate) {
+            for (Uri uri : toUpdate)
+            {
                 String protocol = uri.getScheme();
-                boolean webdav = "webdav".equalsIgnoreCase(protocol) || "webdavs".equalsIgnoreCase(protocol)
-                        || "dav".equalsIgnoreCase(protocol) || "davs".equalsIgnoreCase(protocol)
-                        || "http".equalsIgnoreCase(protocol) || "https".equalsIgnoreCase(protocol);
-                if (!NetworkState.isLocalNetworkConnectedOrVpnMobileEnabled(context) && !webdav) continue;
-                if (!webdav && !ACTION_FORCE_RESCAN_INDEXED_FOLDERS.equals(intent.getAction()) && shouldSkipScanForInactiveServer(context, uri)) {
-                    if (log.isDebugEnabled()) log.debug("onReceive: skip scan for inactive server {}", uri);
+                boolean webdav = "webdav".equalsIgnoreCase(protocol) || "webdavs".equalsIgnoreCase(protocol) ||
+                                 "dav".equalsIgnoreCase(protocol) || "davs".equalsIgnoreCase(protocol) ||
+                                 "http".equalsIgnoreCase(protocol) || "https".equalsIgnoreCase(protocol);
+                if (!NetworkState.isLocalNetworkConnectedOrVpnMobileEnabled(context) && !webdav)
+                    continue;
+                if (!webdav && !ACTION_FORCE_RESCAN_INDEXED_FOLDERS.equals(intent.getAction()) &&
+                    shouldSkipScanForInactiveServer(context, uri))
+                {
+                    if (log.isDebugEnabled())
+                        log.debug("onReceive: skip scan for inactive server {}", uri);
                     continue;
                 }
-                try {
-                    if("upnp".equals(uri.getScheme())){ //start upnp service
+                try
+                {
+                    if ("upnp".equals(uri.getScheme()))
+                    { //start upnp service
                         UpnpServiceManager.startServiceIfNeeded(context);
-                    } else if("ftp".equalsIgnoreCase(uri.getScheme())||"ftps".equals(uri.getScheme())) {
+                    }
+                    else if ("ftp".equalsIgnoreCase(uri.getScheme()) || "ftps".equals(uri.getScheme()))
+                    {
                         Session.getInstance().removeFTPClient(uri);
-                    } else if("sftp".equalsIgnoreCase(uri.getScheme())) {
+                    }
+                    else if ("sftp".equalsIgnoreCase(uri.getScheme()))
+                    {
                         SFTPSession.getInstance().removeSession(uri);
                     }
-                } catch (Exception e) {
+                }
+                catch (Exception e)
+                {
                     log.warn("onReceive: skipping {} due to protocol setup failure", uri, e);
                     continue;
                 }
                 eligible.add(uri);
             }
-            if (eligible.isEmpty()) {
-                if (log.isDebugEnabled()) log.debug("onReceive: no eligible folders to scan");
-            } else {
+            if (eligible.isEmpty())
+            {
+                if (log.isDebugEnabled())
+                    log.debug("onReceive: no eligible folders to scan");
+            }
+            else
+            {
                 // Begin a new network scan batch with all members registered atomically;
                 // every scan queued below carries this id so only these folders count toward
                 // (and can complete) this batch. A sentinel id means a batch is already active
                 // and this request was rejected, so nothing must be scheduled.
                 final Context appContext = context.getApplicationContext();
                 Handler handler = new Handler(Looper.getMainLooper());
-                final java.util.List<NetworkScanLedger.Member> members = NetworkScanLedger.register(appContext, eligible);
-                if (!members.isEmpty()) {
+                final java.util.List<NetworkScanLedger.Member> members =
+                    NetworkScanLedger.register(appContext, eligible);
+                if (!members.isEmpty())
+                {
                     int scanCount = 0;
-                    for (NetworkScanLedger.Member member : members) {
+                    for (NetworkScanLedger.Member member : members)
+                    {
                         final long delayMs = 100L + (scanCount * 2000L);
-                        try {
+                        try
+                        {
                             boolean scheduled = handler.postDelayed(() -> {
-                                if (!NetworkScanLedger.pending(member)) return;
-                                Intent refreshIntent = new Intent(ArchosMediaIntent.ACTION_VIDEO_SCANNER_SCAN_FILE, member.uri);
-                                refreshIntent.putExtra(NetworkScannerServiceVideo.RECORD_ON_FAIL_PREFERENCE, AUTO_RESCAN_ERROR);
-                                refreshIntent.putExtra(NetworkScannerServiceVideo.RECORD_END_OF_SCAN_PREFERENCE, AUTO_RESCAN_LAST_SCAN);
+                                if (!NetworkScanLedger.pending(member))
+                                    return;
+                                Intent refreshIntent =
+                                    new Intent(ArchosMediaIntent.ACTION_VIDEO_SCANNER_SCAN_FILE, member.uri);
+                                refreshIntent.putExtra(NetworkScannerServiceVideo.RECORD_ON_FAIL_PREFERENCE,
+                                                       AUTO_RESCAN_ERROR);
+                                refreshIntent.putExtra(NetworkScannerServiceVideo.RECORD_END_OF_SCAN_PREFERENCE,
+                                                       AUTO_RESCAN_LAST_SCAN);
                                 refreshIntent.putExtra(NetworkScannerServiceVideo.EXTRA_SCAN_BATCH_ID, member.batch);
                                 refreshIntent.putExtra(NetworkScanLedger.EXTRA_MEMBER, member.id);
                                 refreshIntent.setPackage(appContext.getPackageName());
-                                try {
+                                try
+                                {
                                     appContext.sendBroadcast(refreshIntent);
-                                } catch (RuntimeException failure) {
+                                }
+                                catch (RuntimeException failure)
+                                {
                                     NetworkScanLedger.reject(member);
                                 }
                             }, delayMs);
-                            if (!scheduled) NetworkScanLedger.reject(member);
-                            else scanCount++;
-                        } catch (RuntimeException failure) {
+                            if (!scheduled)
+                                NetworkScanLedger.reject(member);
+                            else
+                                scanCount++;
+                        }
+                        catch (RuntimeException failure)
+                        {
                             NetworkScanLedger.reject(member);
                         }
                     }
 
-                    if (scanCount > 0) pref.edit().putLong(AUTO_RESCAN_LAST_SCAN, System.currentTimeMillis()).apply();
+                    if (scanCount > 0)
+                        pref.edit().putLong(AUTO_RESCAN_LAST_SCAN, System.currentTimeMillis()).apply();
 
                     // Do not start AutoScrapeService here: the scans were only just queued and
                     // have not run yet. Starting now scrapes against the not-yet-updated database
                     // and runs in parallel with scanning, which also defeats the full-disk
                     // suppression. NetworkScannerServiceVideo starts scraping once, when the last
                     // scan in the batch actually completes (and skips it if the batch failed).
-                    if (log.isDebugEnabled()) log.debug("onReceive: queued {} scan(s); AutoScrapeService will start on batch completion", scanCount);
+                    if (log.isDebugEnabled())
+                        log.debug("onReceive: queued {} scan(s); AutoScrapeService will start on batch completion",
+                                  scanCount);
                 }
             }
-        } else {
-            PreferenceManager.getDefaultSharedPreferences(context).edit().putInt(AUTO_RESCAN_ERROR, AUTO_RESCAN_ERROR_NO_WIFI).commit();//reset error
+        }
+        else
+        {
+            PreferenceManager.getDefaultSharedPreferences(context)
+                .edit()
+                .putInt(AUTO_RESCAN_ERROR, AUTO_RESCAN_ERROR_NO_WIFI)
+                .commit(); //reset error
             NetworkScannerServiceVideo.notifyListeners();
         }
-        if (log.isDebugEnabled()) log.debug("onReceive: received rescan intent end");
+        if (log.isDebugEnabled())
+            log.debug("onReceive: received rescan intent end");
     }
 
-    private static boolean shouldSkipScanForInactiveServer(Context context, Uri uri) {
-        if (uri == null) {
+    private static boolean shouldSkipScanForInactiveServer(Context context, Uri uri)
+    {
+        if (uri == null)
+        {
             return false;
         }
-        if (!FileUtils.isNetworkShare(uri)) {
+        if (!FileUtils.isNetworkShare(uri))
+        {
             return false;
         }
         String scheme = uri.getScheme();
         String host = uri.getHost();
-        if (host == null || host.isEmpty()) {
+        if (host == null || host.isEmpty())
+        {
             return false;
         }
         int port = uri.getPort();
         StringBuilder whereBuilder = new StringBuilder();
         whereBuilder.append(MediaColumns.DATA).append(" LIKE '").append(scheme).append("://").append(host);
-        if (port != -1) {
+        if (port != -1)
+        {
             whereBuilder.append(":").append(port);
         }
         whereBuilder.append("/%'");
@@ -251,66 +323,100 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
         Cursor c = null;
         boolean hasRow = false;
         boolean active = false;
-        try {
-            c = cr.query(VideoStore.SmbServer.getContentUri(), new String[]{"_id", VideoStore.SmbServer.SmbServerColumns.ACTIVE}, selection, null, null);
-            if (c != null) {
-                while (c.moveToNext()) {
+        try
+        {
+            c = cr.query(VideoStore.SmbServer.getContentUri(),
+                         new String[] {"_id", VideoStore.SmbServer.SmbServerColumns.ACTIVE}, selection, null, null);
+            if (c != null)
+            {
+                while (c.moveToNext())
+                {
                     hasRow = true;
-                    if (c.getInt(1) == 1) {
+                    if (c.getInt(1) == 1)
+                    {
                         active = true;
                         break;
                     }
                 }
             }
-        } catch (Exception e) {
+        }
+        catch (Exception e)
+        {
             log.error("shouldSkipScanForInactiveServer: query failed for {}", uri, e);
             return false;
-        } finally {
-            if (c != null) c.close();
+        }
+        finally
+        {
+            if (c != null)
+                c.close();
         }
         // If we have no row we cannot decide, so allow scan.
         return hasRow && !active;
     }
 
-    public static void init(Application application) {
+    public static void init(Application application)
+    {
         mApplication = application;
         ProcessLifecycleOwner.get().getLifecycle().addObserver(new NetworkAutoRefresh());
     }
 
-    public static void forceRescan(Context context){
-        if(!SupernovaLibraryPolicy.configured(context))return;
+    static List<Uri> traversalRoots(Context context, List<Uri> roots)
+    {
+        List<Uri> result = new ArrayList<>();
+        for (Uri root : roots)
+        {
+            if (!ProviderDiscoveryGate.excludes(context, root))
+                result.add(root);
+        }
+        return result;
+    }
+
+    public static void forceRescan(Context context)
+    {
+        if (!SupernovaLibraryPolicy.configured(context))
+            return;
         Intent intent = new Intent(context, NetworkAutoRefresh.class);
         intent.setAction(ACTION_FORCE_RESCAN_INDEXED_FOLDERS);
         intent.setPackage(ArchosUtils.getGlobalContext().getPackageName());
         context.sendBroadcast(intent);
     }
 
-    public static int getLastError(Context context){
-        return  PreferenceManager.getDefaultSharedPreferences(context).getInt(AUTO_RESCAN_ERROR, 0);
+    public static int getLastError(Context context)
+    {
+        return PreferenceManager.getDefaultSharedPreferences(context).getInt(AUTO_RESCAN_ERROR, 0);
     }
-    public static boolean autoRescanAtStart(Context context) {
-        return PreferenceManager.getDefaultSharedPreferences(context).getBoolean(AUTO_RESCAN_ON_APP_RESTART,false);
+    public static boolean autoRescanAtStart(Context context)
+    {
+        return PreferenceManager.getDefaultSharedPreferences(context).getBoolean(AUTO_RESCAN_ON_APP_RESTART, false);
     }
-    public static void setAutoRescanAtStart(Context context, boolean autoRescanAtStart) {
-        PreferenceManager.getDefaultSharedPreferences(context).edit().putBoolean(AUTO_RESCAN_ON_APP_RESTART,autoRescanAtStart).apply();
+    public static void setAutoRescanAtStart(Context context, boolean autoRescanAtStart)
+    {
+        PreferenceManager.getDefaultSharedPreferences(context)
+            .edit()
+            .putBoolean(AUTO_RESCAN_ON_APP_RESTART, autoRescanAtStart)
+            .apply();
     }
 
-    public static int getRescanPeriod(Context context) {
+    public static int getRescanPeriod(Context context)
+    {
         return PreferenceManager.getDefaultSharedPreferences(context).getInt(AUTO_RESCAN_PERIOD, 0);
     }
 
-    @Override
-    public void onStart(@NonNull LifecycleOwner owner) {
-        if (log.isDebugEnabled()) log.debug("onStop: lifecycle foreground");
+    @Override public void onStart(@NonNull LifecycleOwner owner)
+    {
+        if (log.isDebugEnabled())
+            log.debug("onStop: lifecycle foreground");
         isForeground = true;
-        if (autoRescanAtStart(mApplication)) {
+        if (autoRescanAtStart(mApplication))
+        {
             forceRescan(mApplication);
         }
     }
 
-    @Override
-    public void onStop(@NonNull LifecycleOwner owner) {
+    @Override public void onStop(@NonNull LifecycleOwner owner)
+    {
         isForeground = false;
-        if (log.isDebugEnabled()) log.debug("onStop: lifecycle background");
+        if (log.isDebugEnabled())
+            log.debug("onStop: lifecycle background");
     }
 }
