@@ -51,12 +51,15 @@ public class IntroDbAppResult {
     private Segment intro;
     private Segment recap;
     private Segment outro;
+    private Segment postCredits;
 
     public void setImdbId(String imdbId) { this.imdbId = imdbId; }
     public void setSeason(Integer season) { this.season = season; }
     public void setEpisode(Integer episode) { this.episode = episode; }
     public void setIntro(Segment intro) { this.intro = intro; }
     public void setRecap(Segment recap) { this.recap = recap; }
+    public void setPostCredits(Segment postCredits) { this.postCredits = postCredits; }
+    public Segment getPostCredits() { return postCredits; }
     public void setOutro(Segment outro) { this.outro = outro; }
 
     public String getImdbId() { return imdbId; }
@@ -64,7 +67,15 @@ public class IntroDbAppResult {
     public Integer getEpisode() { return episode; }
     public Segment getIntro() { return intro; }
     public Segment getRecap() { return recap; }
-    public Segment getOutro() { return outro; }
+    public Segment getOutro() { return protectedOutro(outro, postCredits); }
+
+    static Segment protectedOutro(Segment outro, Segment scene) {
+        if (outro == null || scene == null || scene.startMs >= outro.endMs) return outro;
+        // Never jump past the beginning of a reported post-credit scene. Overlapping
+        // or contradictory markers are unusable rather than a reason to skip it.
+        if (scene.startMs <= outro.startMs) return null;
+        return new Segment(outro.startMs, scene.startMs, outro.confidence, outro.submissionCount);
+    }
 
     public boolean hasAnySegment() {
         return intro != null || recap != null || outro != null;

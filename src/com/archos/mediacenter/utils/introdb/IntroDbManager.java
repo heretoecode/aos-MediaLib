@@ -62,8 +62,10 @@ public class IntroDbManager {
         // introdb.app (preferred for intro/recap, sole source for outro)
         boolean appIntro = false, appRecap = false;
         if (app != null) {
-            appIntro = addAppSegment(out, IntroSegments.Type.INTRO, app.getIntro());
-            appRecap = addAppSegment(out, IntroSegments.Type.RECAP, app.getRecap());
+            if (query.isShow()) {
+                appIntro = addAppSegment(out, IntroSegments.Type.INTRO, app.getIntro());
+                appRecap = addAppSegment(out, IntroSegments.Type.RECAP, app.getRecap());
+            }
             addAppSegment(out, IntroSegments.Type.OUTRO, app.getOutro());
         }
 
@@ -81,16 +83,16 @@ public class IntroDbManager {
     }
 
     private static IntroDbAppResult fetchApp(IntroDbQueryParams q) {
-        if (!q.isShow()) return null;
-        if (q.getImdbId() == null || q.getImdbId().isEmpty()) {
+                if (q.getImdbId() == null || q.getImdbId().isEmpty()) {
             if (log.isDebugEnabled()) log.debug("fetchApp: no imdb id, skipping introdb.app");
             return null;
         }
-        if (q.getSeason() == null || q.getSeason() <= 0 || q.getEpisode() == null || q.getEpisode() <= 0) {
+        if (q.isShow() && (q.getSeason() == null || q.getSeason() <= 0 || q.getEpisode() == null || q.getEpisode() <= 0)) {
             if (log.isDebugEnabled()) log.debug("fetchApp: missing season/episode, skipping introdb.app");
             return null;
         }
         IntroDbAppQueryParams p = new IntroDbAppQueryParams();
+        p.setMovie(!q.isShow());
         p.setImdbId(q.getImdbId());
         p.setSeason(q.getSeason());
         p.setEpisode(q.getEpisode());

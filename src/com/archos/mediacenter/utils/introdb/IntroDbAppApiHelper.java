@@ -36,7 +36,7 @@ import okhttp3.logging.HttpLoggingInterceptor;
 // introdb.app api helper, see https://introdb.app/docs/api.
 // GET-only (no api key required for /segments). Sibling of IntroDbApiHelper
 // (theintrodb.org); same MyTmdb debug trick (shared disk cache + trace logging).
-// Reads are imdb_id + season + episode, so this provider is TV-only for lookups.
+// TV reads use IMDb + season + episode; movies use IMDb + is_movie=true.
 public class IntroDbAppApiHelper {
 
     private static final Logger log = LoggerFactory.getLogger(IntroDbAppApiHelper.class);
@@ -106,8 +106,11 @@ public class IntroDbAppApiHelper {
 
         HttpUrl.Builder urlBuilder = HttpUrl.parse(baseUrl + "segments").newBuilder();
         urlBuilder.addQueryParameter("imdb_id", params.getImdbId());
-        urlBuilder.addQueryParameter("season", String.valueOf(params.getSeason()));
-        urlBuilder.addQueryParameter("episode", String.valueOf(params.getEpisode()));
+        if (params.isMovie()) urlBuilder.addQueryParameter("is_movie", "true");
+        else {
+            urlBuilder.addQueryParameter("season", String.valueOf(params.getSeason()));
+            urlBuilder.addQueryParameter("episode", String.valueOf(params.getEpisode()));
+        }
         String url = urlBuilder.build().toString();
 
         Request request = new Request.Builder()
@@ -138,7 +141,7 @@ public class IntroDbAppApiHelper {
         return null;
     }
 
-    private static IntroDbAppResult parseSegments(JSONObject json) {
+    static IntroDbAppResult parseSegments(JSONObject json) {
         IntroDbAppResult result = new IntroDbAppResult();
         result.setImdbId(json.optString("imdb_id", null));
         if (json.has("season") && !json.isNull("season")) result.setSeason(json.optInt("season"));
@@ -146,6 +149,7 @@ public class IntroDbAppApiHelper {
         result.setIntro(parseSegment(json.optJSONObject("intro")));
         result.setRecap(parseSegment(json.optJSONObject("recap")));
         result.setOutro(parseSegment(json.optJSONObject("outro")));
+        result.setPostCredits(parseSegment(json.optJSONObject("post_credits")));
         return result;
     }
 

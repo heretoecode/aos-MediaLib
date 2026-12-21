@@ -246,7 +246,7 @@ public class TraktService extends Service implements DefaultLifecycleObserver {
                         if (videoInfo == null && videoID >= 0)
                             videoInfo = VideoDbInfo.fromId(getContentResolver(), videoID);
                         if (videoInfo != null) {
-                            if (Trakt.shouldMarkAsSeen(progress)) {
+                            if (Trakt.shouldMarkAsSeen(progress)&&com.archos.mediaprovider.video.SupernovaViewingPolicy.eligible(TraktService.this,videoInfo.id)) {
                                 traktAction = Trakt.ACTION_SEEN;
                                 // get last activity before doing some activity on trakt
                                 result = mTrakt.getLastActivity();
@@ -255,7 +255,7 @@ public class TraktService extends Service implements DefaultLifecycleObserver {
                             if (result == null || result.status != Trakt.Status.ERROR_NETWORK) {
 
                                 final float finalProgress = progress >= 0 ? progress : -progress;
-                                result = mTrakt.postWatchingStop(videoInfo, finalProgress);
+                                result = com.archos.mediaprovider.video.SupernovaViewingPolicy.eligible(TraktService.this,videoInfo.id)?mTrakt.postWatchingStop(videoInfo,finalProgress):mTrakt.postWatchingPause(videoInfo,finalProgress);
                                 if (videoInfo.traktResume < 0 && (result.status == Trakt.Status.SUCCESS || result.status == Trakt.Status.SUCCESS_ALREADY)) {
                                     // videoinf.traktresume can be negative, positive value means sync ok
                                     videoInfo.traktResume = Math.abs(videoInfo.traktResume);
@@ -275,7 +275,7 @@ public class TraktService extends Service implements DefaultLifecycleObserver {
                         if (videoInfo == null && videoID >= 0)
                             videoInfo = VideoDbInfo.fromId(getContentResolver(), videoID);
                         if (videoInfo != null) {
-                            if (Trakt.shouldMarkAsSeen(progress)) {
+                            if (Trakt.shouldMarkAsSeen(progress)&&com.archos.mediaprovider.video.SupernovaViewingPolicy.eligible(TraktService.this,videoInfo.id)) {
                                 traktAction = Trakt.ACTION_SEEN;
                                 // get last activity before doing some activity on trakt
                                 result = mTrakt.getLastActivity();
@@ -651,7 +651,7 @@ public class TraktService extends Service implements DefaultLifecycleObserver {
                             if (log.isDebugEnabled()) log.debug("syncPlaybackStatus: db->trakt {}{}", videoInfo.scraperTitle, (videoInfo.isShow ? ", s" + videoInfo.scraperSeasonNr + "e" + videoInfo.scraperEpisodeNr : ""));
                             ContentValues values = new ContentValues();
                             Trakt.Result result;
-                            if (Trakt.shouldMarkAsSeen(Math.abs(videoInfo.traktResume))) {
+                            if (Trakt.shouldMarkAsSeen(Math.abs(videoInfo.traktResume))&&com.archos.mediaprovider.video.SupernovaViewingPolicy.eligible(TraktService.this,videoInfo.id)) {
                                 result = mTrakt.markAs(Trakt.ACTION_SEEN, videoInfo);
                                 if (result.status == Trakt.Status.SUCCESS || result.status == Trakt.Status.SUCCESS_ALREADY) {
                                     videoInfo.traktSeen = 1;
@@ -940,7 +940,7 @@ public class TraktService extends Service implements DefaultLifecycleObserver {
                             Trakt.Result result;
                             
                             // PRESERVED ORIGINAL LOGIC: Check if should mark as seen or just update progress
-                            if (Trakt.shouldMarkAsSeen(Math.abs(videoInfo.traktResume))) {
+                            if (Trakt.shouldMarkAsSeen(Math.abs(videoInfo.traktResume))&&com.archos.mediaprovider.video.SupernovaViewingPolicy.eligible(TraktService.this,videoInfo.id)) {
                                 result = mTrakt.markAs(Trakt.ACTION_SEEN, videoInfo);
                                 if (result.status == Trakt.Status.SUCCESS || result.status == Trakt.Status.SUCCESS_ALREADY) {
                                     videoInfo.traktSeen = 1;

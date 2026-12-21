@@ -672,6 +672,21 @@ public class VideoStoreImportImpl {
             ReconciliationSnapshot snapshot, LocalReconciliationResult result,
             Set<Long> remappedSourceIds, Context context) {
         if (mIsImportInterrupted) return;
+        if(SupernovaLibraryPolicy.retainsRecords(context)) {
+            for(ImportIdentity identity:snapshot.importedById.values()) {
+                if(remappedSourceIds.contains(identity.id))continue;
+                StorageLocation location=snapshot.importedLocations.get(identity.id);
+                boolean present=new File(identity.path).exists();
+                if(location!=null&&new File(location.path).canRead()){
+                    SupernovaLibraryPolicy.availability(context,identity.id,Uri.fromFile(new File(identity.path)),!present);
+                    SupernovaLibraryPolicy.sourceAvailable(context,Uri.fromFile(new File(location.path)),true);
+                }
+                // Disconnected removable storage is recorded as offline, never as confirmed missing.
+                else if(location!=null&&!present)
+                    SupernovaLibraryPolicy.sourceAvailable(context,Uri.fromFile(new File(location.path)),false);
+            }
+            return;
+        }
         List<ImportIdentity> missingList = new ArrayList<>();
         for (ImportIdentity identity : snapshot.importedById.values()) {
             StorageLocation location = snapshot.importedLocations.get(identity.id);
@@ -975,6 +990,7 @@ public class VideoStoreImportImpl {
                 if (context instanceof VideoStoreImportService) {
                     ((VideoStoreImportService) context).updateScanNotification(remaining, path);
                 }
+                if(SupernovaLibraryPolicy.excluded(context,Uri.parse(path)))continue;
                 Job job = new Job(path, id, blacklist);
                 if (log.isDebugEnabled()) log.debug("handleScanCursor: scanning {}", job.mPath);
                 // update property with current file
@@ -1648,6 +1664,15 @@ public class VideoStoreImportImpl {
      * drive is still reconnecting.
      */
     private void updateVolumeHiddenStates(String existingFiles) {
+        if (SupernovaLibraryPolicy.retainsRecords(mContext) && remoteProjectionHasStorageId()) {
+            // Older Android's storage-ID path must retain visible library records too.
+            // Reconciliation records availability separately; volume_hidden would remove
+            // these stable IDs and their Continue Watching entries from the native view.
+            ContentValues visible = new ContentValues();
+            visible.put("volume_hidden", 0);
+            mCr.update(VideoStoreInternal.FILES_IMPORT, visible, "volume_hidden != 0", null);
+            return;
+        }
         purgeExpiredHiddenFiles(mCr, mContext);
 
         if (!remoteProjectionHasStorageId()) {
@@ -1703,6 +1728,7 @@ public class VideoStoreImportImpl {
     }
 
     static void purgeExpiredHiddenFiles(ContentResolver cr, Context context) {
+        if(SupernovaLibraryPolicy.retainsRecords(context))return;
         long cutoff = System.currentTimeMillis() / 1000 - HIDDEN_FILES_RETENTION_SECONDS;
         String selection = "volume_hidden > 0 AND volume_hidden < ?";
         String[] args = new String[]{String.valueOf(cutoff)};
@@ -1923,6 +1949,14 @@ public class VideoStoreImportImpl {
 
         long now = System.currentTimeMillis() / 1000;
 
+        if(SupernovaLibraryPolicy.retainsRecords(mContext)) {
+            for(String path:unmountedVolumePaths)SupernovaLibraryPolicy.sourceAvailable(mContext,Uri.fromFile(new File(path)),false);
+            for(String path:mountedVolumePaths)SupernovaLibraryPolicy.sourceAvailable(mContext,Uri.fromFile(new File(path)),true);
+            // Upgrade: previously hidden rows become available to library UI even while offline.
+            ContentValues visible=new ContentValues();visible.put("volume_hidden",0);
+            mCr.update(VideoStoreInternal.FILES_IMPORT,visible,"volume_hidden != 0",null);
+            return;
+        }
         // Hide files from unmounted volumes
         if (!unmountedVolumePaths.isEmpty()) {
             hideFilesFromVolumes(unmountedVolumePaths, now);

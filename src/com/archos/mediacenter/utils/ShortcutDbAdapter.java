@@ -385,6 +385,16 @@ public enum ShortcutDbAdapter {
         } finally { close(); }
     }
 
+    /** Root changes and preference commit form one user transaction; database failure rolls back stable IDs. */
+    public synchronized boolean applySupernovaRoots(Context context,java.util.List<String> added,java.util.List<String> removed,java.util.function.BooleanSupplier savePreferences){
+        open(context);mDb.beginTransaction();try{
+            java.util.Map<String,Long> roots=new java.util.HashMap<>();try(Cursor cursor=mDb.query(mDatabaseTable,SHORTCUT_COLS,null,null,null,null,null)){while(cursor.moveToNext())roots.put(com.archos.mediaprovider.video.SupernovaLibraryPolicy.canonical(Uri.parse(cursor.getString(1))),cursor.getLong(0));}
+            for(String root:removed){if(root.startsWith("file:"))continue;Long id=roots.get(root);if(id==null||mDb.delete(mDatabaseTable,KEY_ROWID+"=?",new String[]{String.valueOf(id)})!=1)return false;roots.remove(root);}
+            for(String root:added){if(root.startsWith("file:")||roots.containsKey(root))continue;Uri uri=Uri.parse(root);ContentValues row=new ContentValues();row.put(KEY_PATH,root);row.put(KEY_NAME,uri.getLastPathSegment()==null?uri.getHost():uri.getLastPathSegment());row.put(KEY_RESCAN,1);if(mDb.insertOrThrow(mDatabaseTable,null,row)<0)return false;}
+            if(!savePreferences.getAsBoolean())return false;mDb.setTransactionSuccessful();return true;
+        }finally{mDb.endTransaction();close();}
+    }
+
     public List<Shortcut> cursorToShortcutList(Cursor cursor){
         List<Shortcut>shortcuts = new ArrayList<>();
         if(cursor.getCount()>0){

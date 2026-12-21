@@ -1003,7 +1003,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
             mService = service;
         }
 
-        private boolean mHadListingError;
+        private boolean mHadListingError;private boolean mUnknownListingError;private final java.util.Set<String> failedDirectories=new java.util.HashSet<>();
 
         public List<MetaFile2> getLastPlayedDbs() {
             return mLastPlayedDbs;
@@ -1039,6 +1039,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
 
         @Override
         public boolean onDirectory(MetaFile2 directory) {
+            if(directory!=null&&SupernovaLibraryPolicy.excluded(mService,directory.getUri()))return false;
             if (mService != null && directory != null && ProviderDiscoveryGate.excludes(mService, directory.getUri())) return false;
             // hidden directories are not scanned
             if (ArchosMediaFile.isHiddenFile(directory)) {
@@ -1066,6 +1067,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
 
         @Override
         public void onFile(MetaFile2 file) {
+            if(file!=null&&SupernovaLibraryPolicy.excluded(mService,file.getUri()))return;
             if (mService != null && file != null && ProviderDiscoveryGate.excludes(mService, file.getUri())) return;
             mFoundFiles ++;
             int fileType = getFileType(file);
@@ -1102,6 +1104,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
             if ((existingItem) != null) {
                 // file was already scanned, it does not need to be deleted
                 existingItem.needsDelete = false;
+                SupernovaLibraryPolicy.availability(mService,existingItem._id + ArchosMediaCommon.SCANNED_ID_OFFSET,file.getUri(),false);
                 if (log.isTraceEnabled()) log.trace("FileVisitListener.onFile: File isn't new:{}", file.getName());
                 // check if it is untouched or needs an update
                 long knownDate = existingItem.date_modified;
@@ -1133,6 +1136,14 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
             // An ancestor scan must retain provider-owned descendants even when omitted by traversal.
             if (mService != null) for (PrescanItem item : mPrescanItemsMap.values()) {
                 if (ProviderDiscoveryGate.excludes(mService, Uri.parse(item._data))) item.needsDelete = false;
+            }
+            if(SupernovaLibraryPolicy.retainsRecords(mService)) {
+                for(PrescanItem item:mPrescanItemsMap.values()) {
+                    if(item.needsDelete&&!mHadListingError&&!SupernovaLibraryPolicy.excluded(mService,Uri.parse(item._data)))
+                        SupernovaLibraryPolicy.availability(mService,item._id + ArchosMediaCommon.SCANNED_ID_OFFSET,Uri.parse(item._data),true);
+                    item.needsDelete=false;
+                }
+                if(root!=null){if(!mHadListingError)SupernovaLibraryPolicy.sourceAvailable(mService,root.getUri(),true);else if(mUnknownListingError||failedDirectories.contains(SupernovaLibraryPolicy.canonical(root.getUri())))SupernovaLibraryPolicy.sourceAvailable(mService,root.getUri(),false);}
             }
             // Count total files that need deletion
             int totalNeedsDelete = 0;
@@ -1186,6 +1197,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         @Override
         public void onListingError(MetaFile2 directory, Exception exception) {
             mHadListingError = true;
+            if(directory!=null){failedDirectories.add(SupernovaLibraryPolicy.canonical(directory.getUri()));SupernovaLibraryPolicy.sourceProblem(mService,directory.getUri());}else mUnknownListingError=true;
             if (directory == null) {
                 return;
             }

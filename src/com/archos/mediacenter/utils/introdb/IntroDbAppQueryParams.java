@@ -15,16 +15,18 @@
 package com.archos.mediacenter.utils.introdb;
 
 // Input parameters for an introdb.app GET /segments query.
-// See https://introdb.app/docs/api. Reads are keyed on imdb_id + season + episode
-// (all required); this provider is effectively TV-only for lookups.
+// See https://introdb.app/docs/api and /docs/movies. Movie reads use IMDb only.
 public class IntroDbAppQueryParams {
     private String imdbId;
     private Integer season;
     private Integer episode;
+    private boolean movie;
 
     public IntroDbAppQueryParams() {
     }
 
+    public void setMovie(boolean movie) { this.movie = movie; }
+    public boolean isMovie() { return movie; }
     public void setImdbId(String imdbId) { this.imdbId = imdbId; }
     public void setSeason(Integer season) { this.season = season; }
     public void setEpisode(Integer episode) { this.episode = episode; }
@@ -33,9 +35,9 @@ public class IntroDbAppQueryParams {
     public Integer getSeason() { return season; }
     public Integer getEpisode() { return episode; }
 
-    // imdb_id + season + episode are all required by the /segments endpoint.
+    // TV reads require a real season/episode; movies omit both.
     public boolean isValid() {
-        return imdbId != null && !imdbId.isEmpty() && season != null && episode != null;
+        return imdbId != null && imdbId.matches("tt[0-9]+") && (movie || season != null && season > 0 && episode != null && episode > 0);
     }
 
     @Override
