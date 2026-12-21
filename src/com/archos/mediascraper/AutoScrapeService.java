@@ -1192,9 +1192,6 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
                                     cursor.getString(cursor.getColumnIndexOrThrow(VideoStore.MediaColumns.TITLE));
                                 Uri fileUri = Uri.parse(
                                     cursor.getString(cursor.getColumnIndexOrThrow(VideoStore.MediaColumns.DATA)));
-                                Uri scrapUri = title == null || title.isEmpty() || title.equalsIgnoreCase("null")
-                                                   ? fileUri
-                                                   : Uri.parse("/" + title + ".mp4");
 
                                 //This get the info to reparse for UPNP, and grab the correct details.
                                 boolean reparseInfo = fileUri.toString().toLowerCase().startsWith("upnp");
@@ -1365,8 +1362,11 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
                                     {
                                         if (log.isTraceEnabled())
                                             log.trace("startScraping: searching online " + title);
-                                        SearchInfo searchInfo =
-                                            SearchPreprocessor.instance().parseFileBased(fileUri, scrapUri);
+                                        // The file name and folder identify the video; the title stored inside
+                                        // the file (often an episode or localised title) is only a fallback for
+                                        // meaningless names. Trusting it first caused wrong matches.
+                                        SearchInfo searchInfo = SearchPreprocessor.instance()
+                                            .parseFileBasedWithTitleFallback(fileUri, title);
                                         if (reparseInfo)
                                             searchInfo.setForceReParse(true);
                                         Scraper scraper = new Scraper(AutoScrapeService.this);
