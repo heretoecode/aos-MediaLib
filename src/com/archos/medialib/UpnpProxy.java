@@ -25,37 +25,44 @@ import java.util.Map;
 /*
     retrieve http uri from upnp uri
  */
-public class UpnpProxy extends Proxy{
+public class UpnpProxy extends Proxy
+{
     private StreamOverHttp mStream;
     private Uri mNewUri;
 
-    protected UpnpProxy(Uri uri) {
+    protected UpnpProxy(Uri uri)
+    {
         super(uri);
     }
-    public static boolean needToStream(String scheme){
+    public static boolean needToStream(String scheme)
+    {
         return "upnp".equalsIgnoreCase(scheme);
     }
-    protected Uri start() {
+    protected Uri start()
+    {
         final Object lock = new Object();
         new Thread() {
-            public void run() {
+            public void run()
+            {
                 Looper.prepare();
-                StreamUriFinder StreamUriFinder = new StreamUriFinder(mUri,null, Looper.myLooper());
+                StreamUriFinder StreamUriFinder = new StreamUriFinder(mUri, null, Looper.myLooper());
 
                 StreamUriFinder.setListener(new StreamUriFinder.Listener() {
-                    @Override
-                    public void onUriFound(Uri uri) {
+                    @Override public void onUriFound(Uri uri)
+                    {
                         mNewUri = uri;
 
-                        synchronized (lock){
+                        synchronized (lock)
+                        {
                             lock.notify();
                         }
                     }
 
-                    @Override
-                    public void onError() {
+                    @Override public void onError()
+                    {
 
-                        synchronized (lock){
+                        synchronized (lock)
+                        {
                             lock.notify();
                         }
                     }
@@ -64,40 +71,58 @@ public class UpnpProxy extends Proxy{
                 Looper.loop();
             }
         }.start();
-        synchronized (lock){
-            try {
-                if(mNewUri==null)
+        synchronized (lock)
+        {
+            try
+            {
+                if (mNewUri == null)
                     lock.wait();
-            } catch (InterruptedException e) {
+            }
+            catch (InterruptedException e)
+            {
                 e.printStackTrace();
             }
         }
         return mNewUri;
     }
 
-    public void stop() {
-
+    public void stop()
+    {
     }
 
-    public static UpnpProxy setDataSource(Uri uri, IMediaPlayer mp, Map<String, String> headers) throws IOException {
+    public static UpnpProxy setDataSource(Uri uri, IMediaPlayer mp, Map<String, String> headers) throws IOException
+    {
         UpnpProxy upnpProxy = new UpnpProxy(uri);
         Uri newUri = upnpProxy.start();
-        if (newUri != null) {
+        if (newUri != null)
+        {
             mp.setDataSource2(newUri.toString(), headers);
             return upnpProxy;
-        } else {
+        }
+        else
+        {
             throw new IOException();
         }
     }
 
-    public static UpnpProxy setDataSource(Uri uri, IMediaMetadataRetriever mr, Map<String, String> headers) throws IllegalArgumentException {
-        UpnpProxy upnpProxy = new UpnpProxy(uri);
-        Uri newUri = upnpProxy.start();
-        if (newUri != null) {
-            mr.setDataSource(newUri.toString(), headers);
-            return upnpProxy;
-        } else {
-            throw new IllegalArgumentException();
+    public static UpnpProxy setDataSource(Uri uri, IMediaMetadataRetriever mr, Map<String, String> headers)
+        throws IllegalArgumentException
+    {
+        UpnpProxy proxy = new UpnpProxy(uri);
+        boolean installed = false;
+        try
+        {
+            Uri local = proxy.start();
+            if (local == null)
+                throw new IllegalArgumentException("Unable to open UPnP proxy");
+            mr.setDataSource(local.toString(), headers);
+            installed = true;
+            return proxy;
+        }
+        finally
+        {
+            if (!installed)
+                proxy.stop();
         }
     }
 }

@@ -18,103 +18,170 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
-
+import android.os.Build;
 import java.io.FileDescriptor;
 import java.io.IOException;
 import java.util.Map;
 
-/**
- * Proxy class between android MediaMetadataRetriever class and
- * IMediaMetadataRetriever interface
- */
-public class AndroidMediaMetadataRetriever implements IMediaMetadataRetriever {
-
+/** Platform sync-frame extraction through the existing per-retriever FileCore/UPnP stream proxy. */
+public class AndroidMediaMetadataRetriever implements IMediaMetadataRetriever
+{
     private final MediaMetadataRetriever mRetriever = new MediaMetadataRetriever();
-    private Proxy mFileProxy = null;
+    private final Object sourceLock = new Object();
+    private final Object proxyLock = new Object();
+    private Proxy mFileProxy;
+    private boolean released;
 
-    public MediaMetadata getMediaMetadata() {
+    private void ensureOpen()
+    {
+        synchronized (proxyLock)
+        {
+            if (released)
+                throw new IllegalStateException("Retriever released");
+        }
+    }
+
+    private void replaceProxy(Proxy replacement)
+    {
+        Proxy previous;
+        boolean closed;
+        synchronized (proxyLock)
+        {
+            closed = released;
+            previous = mFileProxy;
+            if (!closed)
+                mFileProxy = replacement;
+        }
+        if (closed)
+        {
+            if (replacement != null)
+                replacement.stop();
+            throw new IllegalStateException("Retriever released while opening source");
+        }
+        if (previous != null && previous != replacement)
+            previous.stop();
+    }
+
+    public MediaMetadata getMediaMetadata()
+    {
         return null;
     }
 
-    public int getType() {
+    public int getType()
+    {
         return IMediaMetadataRetriever.TYPE_ANDROID;
     }
 
-    @Override
-    public void setDataSource(Context context, Uri uri) throws IllegalArgumentException,
-            SecurityException {
-        String scheme = uri.getScheme();
-        if (Proxy.needToStream(scheme)) {
-            mFileProxy = Proxy.setDataSource(uri, this, null);
-            return;
+    public void setDataSource(Context context, Uri uri)
+    {
+        synchronized (sourceLock)
+        {
+            ensureOpen();
+            if (Proxy.needToStream(uri.getScheme()))
+                replaceProxy(Proxy.setDataSource(uri, this, null));
+            else
+            {
+                mRetriever.setDataSource(context, uri);
+                replaceProxy(null);
+            }
         }
-        mRetriever.setDataSource(context, uri);
     }
 
-    @Override
-    public void setDataSource(String path) throws IllegalArgumentException {
-        if (Proxy.needToStream(Uri.parse(path).getScheme())) {
-            mFileProxy = Proxy.setDataSource(Uri.parse(path), this, null);
-            return;
-        }
-        mRetriever.setDataSource(path);
+    public void setDataSource(String path)
+    {
+        setDataSource(path, null);
     }
 
-    @Override
     public void setDataSource(String uri, Map<String, String> headers)
-            throws IllegalArgumentException {
-        if (Proxy.needToStream(Uri.parse(uri).getScheme())) {
-            mFileProxy = Proxy.setDataSource(Uri.parse(uri), this, headers);
-            return;
+    {
+        synchronized (sourceLock)
+        {
+            ensureOpen();
+            if (Proxy.needToStream(Uri.parse(uri).getScheme()))
+                replaceProxy(Proxy.setDataSource(Uri.parse(uri), this, headers));
+            else
+            {
+                mRetriever.setDataSource(uri, headers);
+                replaceProxy(null);
+            }
         }
-        mRetriever.setDataSource(uri, headers);
     }
 
-    @Override
-    public void setDataSource(FileDescriptor fd, long offset, long length)
-            throws IllegalArgumentException {
-        mRetriever.setDataSource(fd, offset, length);
+    public void setDataSource(FileDescriptor descriptor, long offset, long length)
+    {
+        synchronized (sourceLock)
+        {
+            ensureOpen();
+            mRetriever.setDataSource(descriptor, offset, length);
+            replaceProxy(null);
+        }
     }
 
-    @Override
-    public void setDataSource(FileDescriptor fd) throws IllegalArgumentException {
-        mRetriever.setDataSource(fd);
+    public void setDataSource(FileDescriptor descriptor)
+    {
+        synchronized (sourceLock)
+        {
+            ensureOpen();
+            mRetriever.setDataSource(descriptor);
+            replaceProxy(null);
+        }
     }
 
-    @Override
-    public String extractMetadata(int keyCode) {
-        return mRetriever.extractMetadata(keyCode);
+    public String extractMetadata(int key)
+    {
+        ensureOpen();
+        return mRetriever.extractMetadata(key);
     }
 
-    @Override
-    public Bitmap getFrameAtTime(long timeUs, int option) {
+    public Bitmap getFrameAtTime(long timeUs, int option)
+    {
+        ensureOpen();
         return mRetriever.getFrameAtTime(timeUs, option);
     }
 
-    @Override
-    public Bitmap getFrameAtTime(long timeUs) {
-        return mRetriever.getFrameAtTime(timeUs);
+    public Bitmap getScaledSyncFrame(long timeUs, int width, int height)
+    {
+        ensureOpen();
+        if (Build.VERSION.SDK_INT < 27)
+            return getFrameAtTime(timeUs, OPTION_CLOSEST_SYNC);
+        return mRetriever.getScaledFrameAtTime(timeUs, OPTION_CLOSEST_SYNC, width, height);
     }
 
-    @Override
-    public Bitmap getFrameAtTime() {
-        return mRetriever.getFrameAtTime();
+    public Bitmap getFrameAtTime(long timeUs)
+    {
+        return getFrameAtTime(timeUs, OPTION_CLOSEST_SYNC);
     }
 
-    @Override
-    public byte[] getEmbeddedPicture() {
+    public Bitmap getFrameAtTime()
+    {
+        return getFrameAtTime(-1, OPTION_CLOSEST_SYNC);
+    }
+
+    public byte[] getEmbeddedPicture()
+    {
+        ensureOpen();
         return mRetriever.getEmbeddedPicture();
     }
 
-    @Override
-    public void release() throws IOException {
-        try {
+    public void release() throws IOException
+    {
+        Proxy proxy;
+        synchronized (proxyLock)
+        {
+            if (released)
+                return;
+            released = true;
+            proxy = mFileProxy;
+            mFileProxy = null;
+        }
+        try
+        {
+            if (proxy != null)
+                proxy.stop();
+        }
+        finally
+        {
             mRetriever.release();
-        } finally {
-            if (mFileProxy != null) {
-                mFileProxy.stop();
-                mFileProxy = null;
-            }
         }
     }
 }
