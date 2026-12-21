@@ -1127,6 +1127,16 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         }
 
         @Override
+        public void onDirectorySkipped(MetaFile2 directory) {
+            if(directory==null||directory.getUri()==null){onListingError(directory,new java.io.IOException("Unknown skipped scope"));return;}
+            String scope=SupernovaLibraryPolicy.canonical(directory.getUri());
+            for(PrescanItem item:mPrescanItemsMap.values()){
+                String path=SupernovaLibraryPolicy.canonical(Uri.parse(item._data));
+                if(path.equals(scope)||path.startsWith(scope.endsWith("/")?scope:scope+"/"))item.needsDelete=false;
+            }
+        }
+
+        @Override
         public void onOtherType(MetaFile2 file) {
             // ignored
         }
@@ -1142,8 +1152,13 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                 for(PrescanItem item:mPrescanItemsMap.values()) {
                     if(item.needsDelete&&!mHadListingError&&!SupernovaLibraryPolicy.excluded(mService,Uri.parse(item._data)))
                         SupernovaLibraryPolicy.availability(mService,item._id + ArchosMediaCommon.SCANNED_ID_OFFSET,Uri.parse(item._data),true);
-                    item.needsDelete=false;
+                    String scheme=root==null?"":root.getUri().getScheme();
+                    boolean webdav="webdav".equalsIgnoreCase(scheme)||"webdavs".equalsIgnoreCase(scheme);
+                    // A failed or deliberately bounded traversal retains ALL records.
+                    boolean complete=webdav&&root.isDirectory()&&!mHadListingError&&!Thread.currentThread().isInterrupted();
+                    if(!complete||SupernovaLibraryPolicy.excluded(mService,Uri.parse(item._data)))item.needsDelete=false;
                 }
+                log.info("Library reconciliation: listingComplete={}", !mHadListingError);
                 if(root!=null){if(!mHadListingError)SupernovaLibraryPolicy.sourceAvailable(mService,root.getUri(),true);else if(mUnknownListingError||failedDirectories.contains(SupernovaLibraryPolicy.canonical(root.getUri())))SupernovaLibraryPolicy.sourceAvailable(mService,root.getUri(),false);}
             }
             // Count total files that need deletion
@@ -1193,6 +1208,10 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
 
             // force execution of all pending operations
             mBulkHandler.executePending();
+            if(SupernovaLibraryPolicy.retainsRecords(mService)){
+                String scheme=root==null?"":root.getUri().getScheme();boolean webdav="webdav".equalsIgnoreCase(scheme)||"webdavs".equalsIgnoreCase(scheme);
+                log.info("Library reconciliation: source={}, complete={}, removed={}",webdav?"webdav":"other",!mHadListingError&&!Thread.currentThread().isInterrupted(),mBulkHandler.getDeletesHandled());
+            }
         }
 
         @Override

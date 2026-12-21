@@ -45,6 +45,11 @@ public class FileVisitor {
         /** called when visiting finished */
         void onStop(MetaFile2 root);
 
+        /** A skipped scope is incomplete unless the consumer explicitly protects its records. */
+        default void onDirectorySkipped(MetaFile2 directory) {
+            onListingError(directory, new IOException("Directory traversal incomplete"));
+        }
+
         /** called when directory listing fails; default no-op */
         default void onListingError(MetaFile2 directory, Exception exception) {
             /* optional override */
@@ -67,12 +72,16 @@ public class FileVisitor {
     }
 
     private static void recurse(MetaFile2 file, Listener listener, int recursionLimit) {
+        if (Thread.currentThread().isInterrupted()) {
+            listener.onListingError(file, new IOException("Scan interrupted"));return;
+        }
         if (recursionLimit < 0) {
+            listener.onListingError(file, new IOException("Scan depth limit"));
             return;
         }
         if (file != null) {
             if (file.isDirectory()) {
-                if (listener.onDirectory(file) && recursionLimit > 0) {
+                if (!listener.onDirectory(file)) {listener.onDirectorySkipped(file);} else if (recursionLimit > 0) {
                     try {
                         List<MetaFile2> files  = file.getRawListerInstance().getFileList();
                         if (files != null) {
@@ -80,7 +89,8 @@ public class FileVisitor {
                                 for (MetaFile2 subFile : files) {
                                     recurse(subFile, listener, recursionLimit - 1);
                                 }
-                        }
+                            else listener.onDirectorySkipped(file);
+                        } else listener.onListingError(file, new IOException("Incomplete listing"));
                     } catch (IOException e) {
                         if (log.isTraceEnabled()) log.error("recurse: IOException for {}", file.getName(), e);
                         else log.error("recurse: IOException for {}", file.getName());
@@ -98,11 +108,12 @@ public class FileVisitor {
                         else log.error("recurse: JSchException for {}", file.getName());
                         listener.onListingError(file, e);
                     }
-                }
+                } else listener.onListingError(file, new IOException("Directory traversal incomplete"));
             } else if (file.isFile()) {
                 listener.onFile(file);
             } else {
                 listener.onOtherType(file);
+                listener.onListingError(file, new IOException("Unresolved entry"));
             }
         }
     }
