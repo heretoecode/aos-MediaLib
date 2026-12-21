@@ -164,6 +164,32 @@ public class ShowTags extends VideoTags {
     long showId = -1;
     String newCover, newBackdrop;
 
+    /** Prepare a new canonical parent with no receiving pin or existing provider/name owner. */
+    public OwnedCanonicalBatch prepareNewRestore(long videoId,long fileType,long fileMetadataId,long metadataId,String canonicalName) {
+        if(videoId<=0||metadataId<=0||mOnlineId<=0||canonicalName==null||canonicalName.trim().isEmpty()||fileMetadataId< -1
+                ||fileType!= -1&&fileType!=0&&fileType!=BaseTags.MOVIE&&fileType!=BaseTags.TV_SHOW)
+            throw new IllegalArgumentException("Invalid canonical parent creation");
+        ArrayList<ContentProviderOperation> operations=new ArrayList<>();ContentValues file=new ContentValues();file.put("ArchosMediaScraper_type",fileType);file.put("ArchosMediaScraper_id",fileMetadataId);
+        operations.add(ContentProviderOperation.newAssertQuery(ContentUris.withAppendedId(com.archos.mediaprovider.video.VideoStore.Video.Media.EXTERNAL_CONTENT_URI,videoId)).withValues(file).withExpectedCount(1).build());
+        operations.add(ContentProviderOperation.newAssertQuery(ContentUris.withAppendedId(ScraperStore.Show.URI.ID,metadataId)).withExpectedCount(0).build());
+        operations.add(ContentProviderOperation.newAssertQuery(ScraperStore.Show.URI.ALL).withSelection(ScraperStore.Show.ONLINE_ID+"=?",new String[]{Long.toString(mOnlineId)}).withExpectedCount(0).build());
+        operations.add(ContentProviderOperation.newAssertQuery(ScraperStore.Show.URI.ALL).withSelection(ScraperStore.Show.NAME+"=?",new String[]{canonicalName}).withExpectedCount(0).build());
+        ContentValues values=new ContentValues();values.put(ScraperStore.Show.ID,metadataId);values.put(ScraperStore.Show.NAME,canonicalName);values.put(ScraperStore.Show.ONLINE_ID,mOnlineId);values.putNull(com.archos.mediaprovider.video.VideoStore.Video.VideoColumns.NOVA_PINNED);
+        values.put(ScraperStore.Show.IMDB_ID,mImdbId);values.put(ScraperStore.Show.CONTENT_RATING,mContentRating);values.put(ScraperStore.Show.PREMIERED,mPremiered==null?null:mPremiered.getTime());values.put(ScraperStore.Show.RATING,mRating);values.put(ScraperStore.Show.PLOT,mPlot);
+        values.put(ScraperStore.Show.ORIGINAL_LANGUAGE,mOriginalLanguage);values.put(ScraperStore.Show.ORIGINAL_TITLE,mOriginalTitle);values.put(ScraperStore.Show.SPOKEN_LANGUAGES,mSpokenLanguages);values.put(ScraperStore.Show.TITLE_LANGUAGE,mTitleLanguage);values.put(ScraperStore.Show.SORT_NAME,com.archos.mediascraper.preprocess.SortTitleUtils.extractSortTitle(canonicalName,mTitleLanguage));
+        values.put(ScraperStore.Show.ACTORS_FORMATTED,getActorsFormatted());values.put(ScraperStore.Show.DIRECTORS_FORMATTED,getDirectorsFormatted());values.put(ScraperStore.Show.WRITERS_FORMATTED,getWritersFormatted());values.put(ScraperStore.Show.GERNES_FORMATTED,getGenresFormatted());values.put(ScraperStore.Show.STUDIOS_FORMATTED,getStudiosFormatted());
+        ScraperImage cover=getDefaultPoster(),backdrop=getDefaultBackdrop();values.put(ScraperStore.Show.COVER,cover==null?null:cover.getLargeFile());values.put(ScraperStore.Show.BACKDROP,backdrop==null?null:backdrop.getLargeFile());values.put(ScraperStore.Show.BACKDROP_URL,backdrop==null?null:backdrop.getLargeUrl());
+        final int primary=operations.size();operations.add(ContentProviderOperation.newInsert(ScraperStore.Show.URI.RESTORE_NEW).withValues(values).build());
+        for(String studio:mStudios)operations.add(ContentProviderOperation.newInsert(ScraperStore.Studio.URI.SHOW).withValue(ScraperStore.Show.Studio.NAME,studio).withValueBackReference(ScraperStore.Show.Studio.SHOW,primary).build());
+        for(String director:mDirectors)operations.add(ContentProviderOperation.newInsert(ScraperStore.Director.URI.SHOW).withValue(ScraperStore.Show.Director.NAME,director).withValueBackReference(ScraperStore.Show.Director.SHOW,primary).build());
+        for(String writer:mWriters)operations.add(ContentProviderOperation.newInsert(ScraperStore.Writer.URI.SHOW).withValue(ScraperStore.Show.Writer.NAME,writer).withValueBackReference(ScraperStore.Show.Writer.SHOW,primary).build());
+        for(String actor:mActors.keySet())operations.add(ContentProviderOperation.newInsert(ScraperStore.Actor.URI.SHOW).withValue(ScraperStore.Show.Actor.NAME,actor).withValue(ScraperStore.Show.Actor.ROLE,mActors.get(actor)).withValueBackReference(ScraperStore.Show.Actor.SHOW,primary).build());
+        for(String genre:mGenres)operations.add(ContentProviderOperation.newInsert(ScraperStore.Genre.URI.SHOW).withValue(ScraperStore.Show.Genre.NAME,genre).withValueBackReference(ScraperStore.Show.Genre.SHOW,primary).build());
+        int poster=-1,background=-1;for(ScraperImage image:safeList(mPosters)){if(poster<0)poster=operations.size();operations.add(image.getSaveOperation(metadataId));}for(ScraperImage image:safeList(mBackdrops)){if(background<0)background=operations.size();operations.add(image.getSaveOperation(metadataId));}
+        if(poster>=0||background>=0){ContentValues refs=new ContentValues();if(poster>=0)refs.put(ScraperStore.Show.POSTER_ID,poster);if(background>=0)refs.put(ScraperStore.Show.BACKDROP_ID,background);operations.add(ContentProviderOperation.newUpdate(ScraperStore.Show.URI.BASE).withValueBackReferences(refs).withSelection(ScraperStore.Show.ID+"=?",new String[]{Long.toString(metadataId)}).build());}
+        return new OwnedCanonicalBatch(operations,primary);
+    }
+
     @Override
     public long save(Context context, long videoId) {
 

@@ -61,6 +61,9 @@ public class ScraperProvider extends ContentProvider {
 
     private static final int MOVIE = SCRAPER_PROVIDER_OFFSET + 30;
     private static final int MOVIE_ID = SCRAPER_PROVIDER_OFFSET + 31;
+    private static final int MOVIE_RESTORE_OWNED = SCRAPER_PROVIDER_OFFSET + 500;
+    private static final int MATCH_RESTORE_CLEAR = SCRAPER_PROVIDER_OFFSET + 502;
+    private static final int SHOW_RESTORE_NEW = SCRAPER_PROVIDER_OFFSET + 503;
     private static final int MOVIE_ALL_INFOS = SCRAPER_PROVIDER_OFFSET + 33;
     private static final int MOVIE_ALL = SCRAPER_PROVIDER_OFFSET + 34;
 
@@ -71,6 +74,7 @@ public class ScraperProvider extends ContentProvider {
     private static final int SHOW_ALL = SCRAPER_PROVIDER_OFFSET + 44;
     private static final int SHOW_ONLINE_ID = SCRAPER_PROVIDER_OFFSET + 45;
 
+    private static final int EPISODE_RESTORE_OWNED = SCRAPER_PROVIDER_OFFSET + 501;
     private static final int EPISODE = SCRAPER_PROVIDER_OFFSET + 50;
     private static final int EPISODE_ID = SCRAPER_PROVIDER_OFFSET + 51;
     private static final int EPISODE_ALL_INFOS = SCRAPER_PROVIDER_OFFSET + 53;
@@ -161,11 +165,15 @@ public class ScraperProvider extends ContentProvider {
     /**
      * called from VideoProvider static context. Registers these URIs
      */
-    public static void hookUriMatcher(UriMatcher hook) {
+    public static synchronized void hookUriMatcher(UriMatcher hook) {
         sUriMatcher = hook;
 
         sUriMatcher.addURI(ScraperStore.AUTHORITY, getPath(ScraperStore.Movie.URI.BASE),
                 MOVIE);
+        sUriMatcher.addURI(ScraperStore.AUTHORITY, getPath(ScraperStore.Movie.URI.RESTORE_OWNED), MOVIE_RESTORE_OWNED);
+        sUriMatcher.addURI(ScraperStore.AUTHORITY, getPath(ScraperStore.RESTORE_CLEAR_MATCH), MATCH_RESTORE_CLEAR);
+        sUriMatcher.addURI(ScraperStore.AUTHORITY, getPath(ScraperStore.Show.URI.RESTORE_NEW), SHOW_RESTORE_NEW);
+        sUriMatcher.addURI(ScraperStore.AUTHORITY, getPath(ScraperStore.Episode.URI.RESTORE_OWNED), EPISODE_RESTORE_OWNED);
         sUriMatcher.addURI(ScraperStore.AUTHORITY, getPath(ScraperStore.Movie.URI.ALL),
                 MOVIE_ALL);
         sUriMatcher.addURI(ScraperStore.AUTHORITY, getPath(ScraperStore.Movie.URI.ID) + "#",
@@ -374,8 +382,14 @@ public class ScraperProvider extends ContentProvider {
     private final ContentResolver mCr;
     private final Context mContext;
 
+    /** Early private restore recovery can precede VideoProvider initialization. */
+    private static synchronized void ensureUriMatcher() {
+        if (sUriMatcher == null) hookUriMatcher(new UriMatcher(UriMatcher.NO_MATCH));
+    }
+
     /* Create an instance of this class to use. Don't use it as a real provider.*/
     public ScraperProvider(Context context, DbHolder dbH) {
+        ensureUriMatcher();
         mDbHolder = dbH;
         mContext = context;
         mCr = context.getContentResolver();
@@ -540,16 +554,123 @@ public class ScraperProvider extends ContentProvider {
         ContentResolver cr = mCr;
         SQLiteDatabase db = mDbHolder.get();
         switch (sUriMatcher.match(uri)) {
+            case MATCH_RESTORE_CLEAR: {
+                if (!db.inTransaction()) throw new IllegalStateException("Identification clear requires a provider transaction");
+                Long file = values.getAsLong("video_id"), kind = values.getAsLong("expected_type"), metadata = values.getAsLong("expected_id");
+                Long provider = values.getAsLong("expected_provider");
+                if(file==null||file<=0||kind==null||metadata==null||metadata<=0||!values.containsKey("expected_provider")
+                        ||kind!=ScraperStore.SCRAPER_TYPE_MOVIE&&kind!=ScraperStore.SCRAPER_TYPE_SHOW)
+                    throw new IllegalArgumentException("Invalid identification clear");
+                try(Cursor current=db.query(VideoOpenHelper.FILES_TABLE_NAME,new String[]{"ArchosMediaScraper_type","ArchosMediaScraper_id"},"_id=?",new String[]{file.toString()},null,null,null)){
+                    if(!current.moveToFirst()||current.getLong(0)!=kind||current.getLong(1)!=metadata)throw new IllegalArgumentException("Receiving identification changed");
+                }
+                String table=kind==ScraperStore.SCRAPER_TYPE_MOVIE?ScraperTables.MOVIE_TABLE_NAME:ScraperTables.EPISODE_TABLE_NAME;
+                String identity=kind==ScraperStore.SCRAPER_TYPE_MOVIE?ScraperStore.Movie.ONLINE_ID:ScraperStore.Episode.ONLINE_ID;
+                try(Cursor current=db.query(table,new String[]{"video_id",identity},"_id=?",new String[]{metadata.toString()},null,null,null)){
+                    if(!current.moveToFirst()||current.getLong(0)!=file||current.isNull(1)!=(provider==null)||provider!=null&&current.getLong(1)!=provider)throw new IllegalArgumentException("Receiving metadata owner changed");
+                }
+                // No pointer update: existing native cleanup triggers stay intact and unselected
+                // pins/Collection owners retain their original metadata. View63 hides inert facts.
+                ContentValues cleared=new ContentValues();cleared.put("ArchosMediaScraper_type",0);
+                if(db.update(VideoOpenHelper.FILES_TABLE_NAME,cleared,"_id=?",new String[]{file.toString()})!=1)throw new IllegalStateException("Identification clear target disappeared");
+                rowId=file;noteUri=createUriAndNotify(rowId,db,VideoStore.Video.Media.EXTERNAL_CONTENT_URI,cr,ScraperStore.ALL_CONTENT_URI);break;
+            }
+            case MOVIE_RESTORE_OWNED: {
+                if (!db.inTransaction()) throw new IllegalStateException("Owned movie replacement requires a provider transaction");
+                Long owner = values.getAsLong(ScraperStore.Movie.ID);
+                Long video = values.getAsLong(ScraperStore.Movie.VIDEO_ID);
+                if (owner == null || owner <= 0 || video == null || video <= 0)
+                    throw new IllegalArgumentException("Invalid owned movie replacement");
+                boolean createNew=Boolean.TRUE.equals(values.getAsBoolean(ScraperStore.Movie.RESTORE_CREATE_NEW));
+                if(createNew){
+                    try(Cursor current=db.query(ScraperTables.MOVIE_TABLE_NAME,new String[]{"_id"},"_id=? OR video_id=?",new String[]{owner.toString(),video.toString()},null,null,null)){
+                        if(current.moveToFirst())throw new IllegalArgumentException("Receiving movie slot is no longer empty");
+                    }
+                }else{
+                try (Cursor current = db.query(ScraperTables.MOVIE_TABLE_NAME,
+                        new String[]{ScraperStore.Movie.VIDEO_ID, VideoStore.Video.VideoColumns.NOVA_PINNED},
+                        ScraperStore.Movie.ID + "=?", new String[]{owner.toString()}, null, null, null)) {
+                    if (!current.moveToFirst() || current.getLong(0) != video || !values.containsKey(VideoStore.Video.VideoColumns.NOVA_PINNED)
+                            || current.isNull(1) != (values.getAsLong(VideoStore.Video.VideoColumns.NOVA_PINNED) == null)
+                            || !current.isNull(1) && current.getLong(1) != values.getAsLong(VideoStore.Video.VideoColumns.NOVA_PINNED))
+                        throw new IllegalArgumentException("Receiving movie ownership or pin changed");
+                }
+                }
+                long expectedKind=values.containsKey(ScraperStore.Movie.RESTORE_FILE_TYPE)?values.getAsLong(ScraperStore.Movie.RESTORE_FILE_TYPE):ScraperStore.SCRAPER_TYPE_MOVIE;
+                long expectedLink=values.containsKey(ScraperStore.Movie.RESTORE_FILE_ID)?values.getAsLong(ScraperStore.Movie.RESTORE_FILE_ID):owner;
+                if(expectedKind!= -1&&expectedKind!=0&&expectedKind!=ScraperStore.SCRAPER_TYPE_MOVIE&&expectedKind!=ScraperStore.SCRAPER_TYPE_SHOW||expectedLink< -1)throw new IllegalArgumentException("Invalid receiving file guard");
+                try(Cursor current=db.query(VideoOpenHelper.FILES_TABLE_NAME,new String[]{"ArchosMediaScraper_type","ArchosMediaScraper_id"},"_id=?",new String[]{video.toString()},null,null,null)){
+                    if(!current.moveToFirst()||current.getLong(0)!=expectedKind||current.getLong(1)!=expectedLink)throw new IllegalArgumentException("Receiving movie file changed");
+                }
+                if(expectedKind>0){String source=expectedKind==ScraperStore.SCRAPER_TYPE_MOVIE?ScraperTables.MOVIE_TABLE_NAME:ScraperTables.EPISODE_TABLE_NAME;
+                    try(Cursor current=db.query(source,new String[]{"video_id"},"_id=?",new String[]{Long.toString(expectedLink)},null,null,null)){if(!current.moveToFirst()||current.getLong(0)!=video)throw new IllegalArgumentException("Receiving identification belongs to another file");}
+                }
+                if(expectedKind>0&&(expectedKind!=ScraperStore.SCRAPER_TYPE_MOVIE||expectedLink!=owner)){ContentValues detached=new ContentValues();detached.put("ArchosMediaScraper_type",0);db.update(VideoOpenHelper.FILES_TABLE_NAME,detached,"_id=?",new String[]{video.toString()});}
+                ContentValues movieValues=new ContentValues(values);movieValues.remove(ScraperStore.Movie.RESTORE_FILE_TYPE);movieValues.remove(ScraperStore.Movie.RESTORE_FILE_ID);movieValues.remove(ScraperStore.Movie.RESTORE_CREATE_NEW);
+                rowId = createNew?db.insertOrThrow(ScraperTables.MOVIE_TABLE_NAME,ScraperStore.Movie.ID,movieValues):db.insertWithOnConflict(ScraperTables.MOVIE_TABLE_NAME,
+                        ScraperStore.Movie.ID, movieValues, SQLiteDatabase.CONFLICT_REPLACE);
+                noteUri = createUriAndNotify(rowId, db, ScraperStore.Movie.URI.ID, cr, ADDITIONAL_MOVIE);
+                break;
+            }
             case MOVIE:
                 rowId = db.insert(ScraperTables.MOVIE_TABLE_NAME,
                         ScraperStore.Movie.ID, values);
                 noteUri = createUriAndNotify(rowId, db, ScraperStore.Movie.URI.ID, cr, ADDITIONAL_MOVIE);
                 break;
+            case SHOW_RESTORE_NEW: {
+                if(!db.inTransaction())throw new IllegalStateException("Canonical parent creation requires a provider transaction");
+                Long id=values.getAsLong(ScraperStore.Show.ID),provider=values.getAsLong(ScraperStore.Show.ONLINE_ID);String name=values.getAsString(ScraperStore.Show.NAME);
+                if(id==null||id<=0||provider==null||provider<=0||name==null||name.trim().isEmpty()||!values.containsKey(VideoStore.Video.VideoColumns.NOVA_PINNED)||values.getAsLong(VideoStore.Video.VideoColumns.NOVA_PINNED)!=null)throw new IllegalArgumentException("Invalid canonical parent");
+                try(Cursor current=db.query(ScraperTables.SHOW_TABLE_NAME,new String[]{"_id"},"_id=? OR s_online_id=? OR name_show=?",new String[]{id.toString(),provider.toString(),name},null,null,null)){if(current.moveToFirst())throw new IllegalArgumentException("Receiving parent slot is occupied");}
+                rowId=db.insertOrThrow(ScraperTables.SHOW_TABLE_NAME,ScraperStore.Show.ID,values);noteUri=createUriAndNotify(rowId,db,ScraperStore.Show.URI.ID,cr,ADDITIONAL_SHOW);break;
+            }
             case SHOW:
                 rowId = db.insertWithOnConflict(ScraperTables.SHOW_TABLE_NAME,
                         ScraperStore.Show.ID, values, SQLiteDatabase.CONFLICT_IGNORE);
                 noteUri = createUriAndNotify(rowId, db, ScraperStore.Show.URI.ID, cr, ADDITIONAL_SHOW);
                 break;
+            case EPISODE_RESTORE_OWNED: {
+                if (!db.inTransaction()) throw new IllegalStateException("Owned episode replacement requires a provider transaction");
+                Long episodeOwner = values.getAsLong(ScraperStore.Episode.ID);
+                Long episodeVideo = values.getAsLong(ScraperStore.Episode.VIDEO_ID);
+                Long parent = values.getAsLong(ScraperStore.Episode.SHOW);
+                Long expectedParent = values.getAsLong(ScraperStore.Episode.RESTORE_EXPECTED_PARENT);
+                boolean createNew=Boolean.TRUE.equals(values.getAsBoolean(ScraperStore.Episode.RESTORE_CREATE_NEW));
+                if (episodeOwner == null || episodeOwner <= 0 || episodeVideo == null || episodeVideo <= 0 || parent == null || parent <= 0 || !createNew&&(expectedParent == null || expectedParent <= 0))
+                    throw new IllegalArgumentException("Invalid owned episode replacement");
+                if(createNew){
+                    try(Cursor current=db.query(ScraperTables.EPISODE_TABLE_NAME,new String[]{"_id"},"_id=? OR video_id=?",new String[]{episodeOwner.toString(),episodeVideo.toString()},null,null,null)){if(current.moveToFirst())throw new IllegalArgumentException("Receiving episode slot is no longer empty");}
+                }else try (Cursor current = db.query(ScraperTables.EPISODE_TABLE_NAME,
+                        new String[]{ScraperStore.Episode.VIDEO_ID, ScraperStore.Episode.SHOW},
+                        ScraperStore.Episode.ID + "=?", new String[]{episodeOwner.toString()}, null, null, null)) {
+                    if (!current.moveToFirst() || current.getLong(0) != episodeVideo || current.getLong(1) != expectedParent)
+                        throw new IllegalArgumentException("Receiving episode owner or parent changed");
+                }
+                long expectedKind=values.containsKey(ScraperStore.Episode.RESTORE_FILE_TYPE)?values.getAsLong(ScraperStore.Episode.RESTORE_FILE_TYPE):ScraperStore.SCRAPER_TYPE_SHOW;
+                long expectedLink=values.containsKey(ScraperStore.Episode.RESTORE_FILE_ID)?values.getAsLong(ScraperStore.Episode.RESTORE_FILE_ID):episodeOwner;
+                if(expectedKind!= -1&&expectedKind!=0&&expectedKind!=ScraperStore.SCRAPER_TYPE_MOVIE&&expectedKind!=ScraperStore.SCRAPER_TYPE_SHOW||expectedLink< -1)throw new IllegalArgumentException("Invalid receiving episode file guard");
+                try(Cursor current=db.query(VideoOpenHelper.FILES_TABLE_NAME,new String[]{"ArchosMediaScraper_type","ArchosMediaScraper_id"},"_id=?",new String[]{episodeVideo.toString()},null,null,null)){if(!current.moveToFirst()||current.getLong(0)!=expectedKind||current.getLong(1)!=expectedLink)throw new IllegalArgumentException("Receiving episode file changed");}
+                if(expectedKind>0){String source=expectedKind==ScraperStore.SCRAPER_TYPE_MOVIE?ScraperTables.MOVIE_TABLE_NAME:ScraperTables.EPISODE_TABLE_NAME;
+                    try(Cursor current=db.query(source,new String[]{"video_id"},"_id=?",new String[]{Long.toString(expectedLink)},null,null,null)){if(!current.moveToFirst()||current.getLong(0)!=episodeVideo)throw new IllegalArgumentException("Receiving identification belongs to another file");}
+                }
+                try(Cursor target=db.query(ScraperTables.SHOW_TABLE_NAME,new String[]{"_id"},"_id=?",new String[]{parent.toString()},null,null,null)){if(!target.moveToFirst())throw new IllegalArgumentException("Receiving target show disappeared");}
+                if(expectedKind>0&&(expectedKind!=ScraperStore.SCRAPER_TYPE_SHOW||expectedLink!=episodeOwner)){ContentValues detached=new ContentValues();detached.put("ArchosMediaScraper_type",0);db.update(VideoOpenHelper.FILES_TABLE_NAME,detached,"_id=?",new String[]{episodeVideo.toString()});}
+                String[] owned = {episodeOwner.toString()};
+                ContentValues episodeValues = new ContentValues(values);episodeValues.remove(ScraperStore.Episode.RESTORE_EXPECTED_PARENT);episodeValues.remove(ScraperStore.Episode.RESTORE_FILE_TYPE);episodeValues.remove(ScraperStore.Episode.RESTORE_FILE_ID);episodeValues.remove(ScraperStore.Episode.RESTORE_CREATE_NEW);
+                if(createNew)db.insertOrThrow(ScraperTables.EPISODE_TABLE_NAME,ScraperStore.Episode.ID,episodeValues);
+                else{
+                    // UPDATE avoids deleting a last-episode parent and its unselected logical state.
+                    db.delete(ScraperTables.FILMS_EPISODE_TABLE_NAME, "episode_films=?", owned);
+                    db.delete(ScraperTables.WRITERS_EPISODE_TABLE_NAME, "episode_writers=?", owned);
+                    db.delete(ScraperTables.GUESTS_TABLE_NAME, "episode_guests=?", owned);
+                    if (db.update(ScraperTables.EPISODE_TABLE_NAME, episodeValues, ScraperStore.Episode.ID + "=?", owned) != 1)throw new IllegalStateException("Receiving episode disappeared");
+                }
+                ContentValues identified=new ContentValues();identified.put("ArchosMediaScraper_type",ScraperStore.SCRAPER_TYPE_SHOW);identified.put("ArchosMediaScraper_id",episodeOwner);
+                if(db.update(VideoOpenHelper.FILES_TABLE_NAME,identified,"_id=?",new String[]{episodeVideo.toString()})!=1)throw new IllegalStateException("Receiving episode file disappeared");
+                rowId = episodeOwner;
+                noteUri = createUriAndNotify(rowId, db, ScraperStore.Episode.URI.ID, cr, ADDITIONAL_SHOW);
+                break;
+            }
             case EPISODE:
                 rowId = db.insert(ScraperTables.EPISODE_TABLE_NAME,
                         ScraperStore.Episode.ID, values);

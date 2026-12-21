@@ -28,7 +28,14 @@ public final class ScraperStore {
 
     private static final String CONTENT_AUTHORITY = "content://" + AUTHORITY;
 
+    /** Internal restoration endpoint; clears identification without deleting unselected logical state. */
+    public static final Uri RESTORE_CLEAR_MATCH = Uri.parse(CONTENT_AUTHORITY + "/tags/match/restore-clear");
+
     public static class Movie {
+        /** Internal guards, not native database columns. */
+        public static final String RESTORE_FILE_TYPE = "supernova_restore_file_type";
+        public static final String RESTORE_FILE_ID = "supernova_restore_file_id";
+        public static final String RESTORE_CREATE_NEW = "supernova_restore_create_new";
         public static final String ID = "_id";
         public static final String VIDEO_ID = "video_id";
         public static final String NAME = "name_movie";
@@ -72,6 +79,8 @@ public final class ScraperStore {
 
         public static class URI {
             public static final Uri BASE = Uri.parse(CONTENT_AUTHORITY + "/tags/movie");
+            /** Internal transaction-only canonical replacement retaining a receiving owner. */
+            public static final Uri RESTORE_OWNED = Uri.parse(CONTENT_AUTHORITY + "/tags/movie/restore-owned");
             public static final Uri ALL = Uri.parse(CONTENT_AUTHORITY + "/tags/movies");
             public static final Uri ID = Uri.parse(CONTENT_AUTHORITY + "/tags/movie/id/");
             public static final Uri ALL_INFOS = Uri.parse(CONTENT_AUTHORITY + "/tags/movie/full/");
@@ -153,6 +162,7 @@ public final class ScraperStore {
 
         public static class URI {
             public static final Uri BASE = Uri.parse(CONTENT_AUTHORITY + "/tags/show");
+            public static final Uri RESTORE_NEW = Uri.parse(CONTENT_AUTHORITY + "/tags/show/restore-new");
             public static final Uri ID = Uri.parse(CONTENT_AUTHORITY + "/tags/show/id/");
             public static final Uri ONLINE_ID = Uri.parse(CONTENT_AUTHORITY + "/tags/show/online_id/");
             public static final Uri NAME = Uri.parse(CONTENT_AUTHORITY + "/tags/show/name/");
@@ -244,6 +254,11 @@ public final class ScraperStore {
     }
 
     public static class Episode {
+        /** Internal operation guard, removed before writing native columns. */
+        public static final String RESTORE_EXPECTED_PARENT = "supernova_restore_expected_parent";
+        public static final String RESTORE_FILE_TYPE = Movie.RESTORE_FILE_TYPE;
+        public static final String RESTORE_FILE_ID = Movie.RESTORE_FILE_ID;
+        public static final String RESTORE_CREATE_NEW = Movie.RESTORE_CREATE_NEW;
         public static final String ID = "_id";
         public static final String VIDEO_ID = "video_id";
         public static final String NAME = "name_episode";
@@ -269,6 +284,8 @@ public final class ScraperStore {
 
         public static class URI {
             public static final Uri BASE = Uri.parse(CONTENT_AUTHORITY + "/tags/episode");
+            /** Internal transaction-only update retaining the episode and its parent show. */
+            public static final Uri RESTORE_OWNED = Uri.parse(CONTENT_AUTHORITY + "/tags/episode/restore-owned");
             public static final Uri ID = Uri.parse(CONTENT_AUTHORITY + "/tags/episode/id/");
             public static final Uri ALL_INFOS = Uri.parse(CONTENT_AUTHORITY + "/tags/episode/full/");
             public static final Uri ALL_SEASONS = Uri.parse(CONTENT_AUTHORITY + "/tags/seasons/");

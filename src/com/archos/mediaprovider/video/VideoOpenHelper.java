@@ -47,7 +47,7 @@ public class VideoOpenHelper extends DeleteOnDowngradeSQLiteOpenHelper {
     // that is what onCreate creates
     private static final int DATABASE_CREATE_VERSION = 36; // initial version for v1.0 of nova (archos was 10)
     // that is the current version
-    private static final int DATABASE_VERSION = 62;
+    private static final int DATABASE_VERSION = 63;
     private static final String DATABASE_NAME = "media.db";
 
     // (Integer.MAX_VALUE / 2) rounded to human readable form
@@ -1543,6 +1543,14 @@ public class VideoOpenHelper extends DeleteOnDowngradeSQLiteOpenHelper {
 
     // ------------- ---##[ Video Thumbnails     ]## ---------------------------
     public static final String VIDEOTHUMBNAIL_TABLE_NAME = "videothumbnails";
+    // Identification can be cleared without deleting unselected logical pins/Collection owners.
+    // Retained metadata is inert while the file has no matching scraper kind.
+    private static final String CREATE_VIDEO_VIEW_V63 = CREATE_VIDEO_VIEW_V60
+            .replace("LEFT JOIN movie AS m ON (m.video_id = f._id)",
+                    "LEFT JOIN movie AS m ON (m.video_id = f._id AND f.ArchosMediaScraper_type = 11)")
+            .replace("LEFT JOIN episode AS e ON (e.video_id = f._id)",
+                    "LEFT JOIN episode AS e ON (e.video_id = f._id AND f.ArchosMediaScraper_type = 12)");
+
     private static final String CREATE_VIDEOTHUMBNAIL_TABLE =
             "CREATE TABLE " + VIDEOTHUMBNAIL_TABLE_NAME + " " +
             "(_id INTEGER PRIMARY KEY,_data TEXT,video_id INTEGER,kind INTEGER,width INTEGER,height INTEGER)";
@@ -1984,6 +1992,11 @@ public class VideoOpenHelper extends DeleteOnDowngradeSQLiteOpenHelper {
         if (oldVersion < 62 && newVersion >= 62) {
             if (log.isDebugEnabled()) log.debug("onUpgrade: {} - adding user collections", 62);
             ScraperTables.upgradeTo(db, 62);
+        }
+        if (oldVersion < 63 && newVersion >= 63) {
+            if (log.isDebugEnabled()) log.debug("onUpgrade: {} - require the current scraper kind for joined metadata", 63);
+            SQLiteUtils.dropView(db, VIDEO_VIEW_NAME);
+            db.execSQL(CREATE_VIDEO_VIEW_V63);
         }
     }
 

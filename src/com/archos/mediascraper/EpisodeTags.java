@@ -122,6 +122,67 @@ public class EpisodeTags extends BaseTags {
             ScraperStore.ShowPosters.LARGE_FILE + "=?";
     @Override
     public long save(Context context, long videoId) {
+        return saveInternal(context, videoId, null, null, null, null, null);
+    }
+
+    /** Compatible-parent restoration only. The caller must coordinate native originals/redo.
+     * A different parent is deliberately refused: its shared pin and Collection need a separate policy.
+     */
+    public long savePreservingOwnedIdentity(Context context, long videoId, long metadataId,
+            long expectedEpisodeProvider, long expectedShowId, long expectedShowProvider, Long expectedShowPin) {
+        if (videoId <= 0 || metadataId <= 0 || expectedEpisodeProvider <= 0 || expectedShowId <= 0
+                || expectedShowProvider <= 0 || mOnlineId <= 0 || mShowTags == null
+                || mShowTags.getOnlineId() != expectedShowProvider)
+            throw new IllegalArgumentException("Invalid or incompatible owned episode restoration");
+        return saveInternal(context, videoId, metadataId, expectedEpisodeProvider,
+                expectedShowId, expectedShowProvider, expectedShowPin);
+    }
+
+    /** Prepare a compatible-parent guarded batch; never saves a show or poster. */
+    public OwnedCanonicalBatch prepareOwnedRestore(Context context, long videoId, long metadataId,
+            long expectedEpisodeProvider, long expectedShowId, long expectedShowProvider, Long expectedShowPin) {
+        if (videoId <= 0 || metadataId <= 0 || expectedEpisodeProvider <= 0 || expectedShowId <= 0
+                || expectedShowProvider <= 0 || mOnlineId <= 0 || mShowTags == null
+                || mShowTags.getOnlineId() != expectedShowProvider)
+            throw new IllegalArgumentException("Invalid or incompatible owned episode restoration");
+        return prepareSaveInternal(context, videoId, metadataId, expectedEpisodeProvider,
+                expectedShowId, expectedShowProvider, expectedShowPin, null, null, (long)BaseTags.TV_SHOW, metadataId, false);
+    }
+
+    /** Reparent an owned episode to an existing receiving show, retaining both logical shows and their pins. */
+    public OwnedCanonicalBatch prepareOwnedRestoreToExistingParent(Context context, long videoId, long metadataId,
+            long expectedEpisodeProvider, long expectedShowId, long expectedShowProvider, Long expectedShowPin,
+            long targetShowId, Long targetShowPin) {
+        if (videoId <= 0 || metadataId <= 0 || expectedEpisodeProvider <= 0 || expectedShowId <= 0
+                || expectedShowProvider <= 0 || targetShowId <= 0 || mOnlineId <= 0 || mShowTags == null || mShowTags.getOnlineId() <= 0)
+            throw new IllegalArgumentException("Invalid owned episode parent replacement");
+        return prepareSaveInternal(context, videoId, metadataId, expectedEpisodeProvider,
+                expectedShowId, expectedShowProvider, expectedShowPin, targetShowId, targetShowPin, (long)BaseTags.TV_SHOW, metadataId, false);
+    }
+
+    /** Guarded indexed-file episode creation or reuse, including a change from another media kind. */
+    public OwnedCanonicalBatch prepareCanonicalRestore(Context context,long videoId,long fileType,long fileMetadataId,
+            long metadataId,Long oldEpisodeProvider,Long oldShowId,Long oldShowProvider,Long oldShowPin,
+            long targetShowId,Long targetShowPin,boolean createNew) {
+        if(videoId<=0||metadataId<=0||targetShowId<=0||mOnlineId<=0||mShowTags==null||mShowTags.getOnlineId()<=0||fileMetadataId< -1
+                ||fileType!= -1&&fileType!=0&&fileType!=BaseTags.MOVIE&&fileType!=BaseTags.TV_SHOW
+                ||!createNew&&(oldShowId==null||oldShowId<=0||oldShowProvider==null||oldShowProvider<=0)
+                ||oldEpisodeProvider!=null&&oldEpisodeProvider< -1)throw new IllegalArgumentException("Invalid canonical episode restoration");
+        return prepareSaveInternal(context,videoId,metadataId,oldEpisodeProvider,oldShowId,oldShowProvider,oldShowPin,
+                targetShowId,targetShowPin,fileType,fileMetadataId,createNew);
+    }
+
+    private long saveInternal(Context context, long videoId, Long metadataId, Long expectedEpisodeProvider,
+            Long expectedShowId, Long expectedShowProvider, Long expectedShowPin) {
+        try {
+            OwnedCanonicalBatch batch = prepareSaveInternal(context, videoId, metadataId, expectedEpisodeProvider, expectedShowId, expectedShowProvider, expectedShowPin, null, null, metadataId == null ? null : (long)BaseTags.TV_SHOW, metadataId, false);
+            return batch == null ? -1 : batch.apply(context.getContentResolver());
+        } catch (RemoteException | OperationApplicationException e) { log.error("Exception", e); return -1; }
+    }
+
+    private OwnedCanonicalBatch prepareSaveInternal(Context context, long videoId, Long metadataId, Long expectedEpisodeProvider,
+            Long expectedShowId, Long expectedShowProvider, Long expectedShowPin, Long targetShowId, Long targetShowPin,
+            Long expectedFileType, Long expectedFileMetadataId, boolean createNew) {
         // save the video id in this tag
         setVideoId(videoId);
 
@@ -130,11 +191,11 @@ public class EpisodeTags extends BaseTags {
         //---------------------------------------------------
         // Save or update the data for the TV show if needed
         //---------------------------------------------------
-        long showId = mShowTags.save(context, videoId);
+        long showId = metadataId == null ? mShowTags.save(context, videoId) : targetShowId == null ? expectedShowId : targetShowId;
 
         if (showId < 0) {
             log.error("Save aborted for episode {}: parent show could not be persisted", mTitle);
-            return -1;
+            return null;
         }
 
         if (log.isDebugEnabled()) log.debug("Save called for episode {} showId {} onlineId {}", mTitle, showId, mOnlineId);
@@ -144,6 +205,15 @@ public class EpisodeTags extends BaseTags {
         //---------------------------------------------------------------------------------------
         ContentValues values = new ContentValues();
         values.put(ScraperStore.Episode.VIDEO_ID, Long.valueOf(videoId));
+        if (metadataId != null) {
+            values.put(ScraperStore.Episode.ID, metadataId);
+            values.put(ScraperStore.Episode.RESTORE_EXPECTED_PARENT, expectedShowId);
+            values.put(ScraperStore.Episode.RESTORE_FILE_TYPE, expectedFileType);values.put(ScraperStore.Episode.RESTORE_FILE_ID, expectedFileMetadataId);values.put(ScraperStore.Episode.RESTORE_CREATE_NEW, createNew);
+            values.putNull(ScraperStore.Episode.AIRED);
+            values.putNull(ScraperStore.Episode.COVER);
+            values.putNull(ScraperStore.Episode.PICTURE);
+            values.putNull(ScraperStore.Episode.POSTER_ID);
+        }
         values.put(ScraperStore.Episode.NAME, mTitle);
         if(mAired != null) {
             values.put(ScraperStore.Episode.AIRED, Long.valueOf(mAired.getTime()));
@@ -172,7 +242,7 @@ public class EpisodeTags extends BaseTags {
         ScraperImage poster = getDefaultPoster();
         long posterId = -1;
 
-        if (poster != null) {
+        if (poster != null && metadataId == null) {
             // get or save this poster
             posterId = poster.save(context, showId);
         }
@@ -184,8 +254,37 @@ public class EpisodeTags extends BaseTags {
         Builder cop = null;
         ArrayList<ContentProviderOperation> allOperations = new ArrayList<ContentProviderOperation>();
 
-        // first insert the episode base info - item 0 for backreferences
-        cop = ContentProviderOperation.newInsert(ScraperStore.Episode.URI.BASE);
+        if (metadataId != null) {
+            ContentValues file = new ContentValues();
+            file.put(VideoStore.Video.VideoColumns.ARCHOS_MEDIA_SCRAPER_TYPE, expectedFileType);
+            file.put(VideoStore.Video.VideoColumns.ARCHOS_MEDIA_SCRAPER_ID, expectedFileMetadataId);
+            allOperations.add(ContentProviderOperation.newAssertQuery(ContentUris.withAppendedId(
+                    VideoStore.Video.Media.EXTERNAL_CONTENT_URI, videoId)).withValues(file).withExpectedCount(1).build());
+            if(createNew){allOperations.add(ContentProviderOperation.newAssertQuery(ContentUris.withAppendedId(ScraperStore.Episode.URI.ID,metadataId)).withExpectedCount(0).build());}
+            else{
+            ContentValues episode = new ContentValues();
+            episode.put(ScraperStore.Episode.VIDEO_ID, videoId);
+            episode.put(ScraperStore.Episode.SHOW, expectedShowId);
+            episode.put(ScraperStore.Episode.ONLINE_ID, expectedEpisodeProvider);
+            allOperations.add(ContentProviderOperation.newAssertQuery(ContentUris.withAppendedId(
+                    ScraperStore.Episode.URI.ID, metadataId)).withValues(episode).withExpectedCount(1).build());
+            ContentValues show = new ContentValues();
+            show.put(ScraperStore.Show.ONLINE_ID, expectedShowProvider);
+            if (expectedShowPin == null) show.putNull(VideoStore.Video.VideoColumns.NOVA_PINNED);
+            else show.put(VideoStore.Video.VideoColumns.NOVA_PINNED, expectedShowPin);
+            allOperations.add(ContentProviderOperation.newAssertQuery(ContentUris.withAppendedId(
+                    ScraperStore.Show.URI.ID, expectedShowId)).withValues(show).withExpectedCount(1).build());
+            }
+            if (targetShowId != null) {
+                ContentValues target = new ContentValues();target.put(ScraperStore.Show.ONLINE_ID, mShowTags.getOnlineId());
+                if (targetShowPin == null) target.putNull(VideoStore.Video.VideoColumns.NOVA_PINNED);
+                else target.put(VideoStore.Video.VideoColumns.NOVA_PINNED, targetShowPin);
+                allOperations.add(ContentProviderOperation.newAssertQuery(ContentUris.withAppendedId(
+                        ScraperStore.Show.URI.ID, targetShowId)).withValues(target).withExpectedCount(1).build());
+            }
+        }
+        final int primaryOperation = allOperations.size();
+        cop = ContentProviderOperation.newInsert(metadataId == null ? ScraperStore.Episode.URI.BASE : ScraperStore.Episode.URI.RESTORE_OWNED);
         cop.withValues(values);
         allOperations.add(cop.build());
 
@@ -193,7 +292,7 @@ public class EpisodeTags extends BaseTags {
         for(String director: mDirectors) {
             cop = ContentProviderOperation.newInsert(ScraperStore.Director.URI.EPISODE);
             cop.withValue(ScraperStore.Episode.Director.NAME, director);
-            cop.withValueBackReference(ScraperStore.Episode.Director.EPISODE, 0);
+            cop.withValueBackReference(ScraperStore.Episode.Director.EPISODE, primaryOperation);
             allOperations.add(cop.build());
         }
 
@@ -201,20 +300,20 @@ public class EpisodeTags extends BaseTags {
         for(String writer: mWriters) {
             cop = ContentProviderOperation.newInsert(ScraperStore.Writer.URI.EPISODE);
             cop.withValue(ScraperStore.Episode.Writer.NAME, writer);
-            cop.withValueBackReference(ScraperStore.Episode.Writer.EPISODE, 0);
+            cop.withValueBackReference(ScraperStore.Episode.Writer.EPISODE, primaryOperation);
             allOperations.add(cop.build());
         }
 
         for(String actorName: mActors.keySet()) {
             cop = ContentProviderOperation.newInsert(ScraperStore.Actor.URI.EPISODE);
             cop.withValue(ScraperStore.Episode.Actor.NAME, actorName);
-            cop.withValueBackReference(ScraperStore.Episode.Actor.EPISODE, 0);
+            cop.withValueBackReference(ScraperStore.Episode.Actor.EPISODE, primaryOperation);
             cop.withValue(ScraperStore.Episode.Actor.ROLE, mActors.get(actorName));
             allOperations.add(cop.build());
         }
 
         // update runtime in video db, it's not part of the scraper db part
-        if (mRuntimeMs > 0) {
+        if (metadataId == null && mRuntimeMs > 0) {
             allOperations.add(
                     ContentProviderOperation.newUpdate(VideoStore.Video.Media.EXTERNAL_CONTENT_URI)
                     .withSelection(
@@ -226,16 +325,7 @@ public class EpisodeTags extends BaseTags {
                     );
         }
 
-        long returnValue = -1;
-        try {
-            ContentProviderResult[] results = cr.applyBatch(ScraperStore.AUTHORITY, allOperations);
-            if (results != null && results.length > 0) {
-                returnValue = ContentUris.parseId(results[0].uri);
-            }
-        } catch (RemoteException | OperationApplicationException e) {
-            log.error("Exception", e);
-        }
-        return returnValue;
+        return new OwnedCanonicalBatch(allOperations, primaryOperation);
     }
 
     public void addSaveOperation(ArrayList<ContentProviderOperation> list, Map<String, Long> poster2IdMap) {
