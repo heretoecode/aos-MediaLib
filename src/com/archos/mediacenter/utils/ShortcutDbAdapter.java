@@ -392,6 +392,16 @@ public enum ShortcutDbAdapter
         return id;
     }
 
+    /** Worker-only compare-and-delete used after the undo window. No network/file delete is involved. */
+    public boolean deleteShortcut(Context context, long id, String expectedUri)
+    {
+        try (DatabaseHelper helper = new DatabaseHelper(context))
+        {
+            return helper.getWritableDatabase().delete(mDatabaseTable, KEY_ROWID + "=? AND " + KEY_PATH + "=?",
+                new String[] {Long.toString(id), expectedUri}) == 1;
+        }
+    }
+
     public boolean deleteShortcut(Context context, String uri)
     {
         // Delete the shortcut stored in the provided row
