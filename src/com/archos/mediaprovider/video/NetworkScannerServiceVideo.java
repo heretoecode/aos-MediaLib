@@ -1370,10 +1370,8 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                 ScanFailure.record("database_write", e);
                 // Unexpected database error (not a known storage failure). Abort the scan
                 // cleanly so the batch can still complete and the UI is not left stuck,
-                // but explicitly report it to Sentry so we keep visibility on bugs that the
-                // narrow storage handling above intentionally does not mask.
+                // and record it (ScanFailure above) so the narrow storage handling never masks it.
                 log.error("doScan: aborting scan of {} due to unexpected database error", what, e);
-                io.sentry.Sentry.captureException(e);
                 scanHadDbError = true;
                 if (mRecordOnFailPreference != null)
                 {

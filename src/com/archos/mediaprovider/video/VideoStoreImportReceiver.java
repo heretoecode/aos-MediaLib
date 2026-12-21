@@ -24,7 +24,6 @@ import androidx.lifecycle.ProcessLifecycleOwner;
 
 import com.archos.environment.ArchosUtils;
 
-import io.sentry.SentryLevel;
 
 /**
  * receiver for events that trigger mediastore import
@@ -63,7 +62,7 @@ public class VideoStoreImportReceiver extends BroadcastReceiver {
             sLastUri = currentUri;
         }
         
-        ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportReceiver.onReceive", "start NetworkScannerServiceVideo and VideoStoreImportService via intent if intent supported");
+        ArchosUtils.addBreadcrumb("VideoStoreImportReceiver.onReceive", "start NetworkScannerServiceVideo and VideoStoreImportService via intent if intent supported");
         // start network scan / removal service
         if (! ProcessLifecycleOwner.get().getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED)) {
             // do not start services if app is in background

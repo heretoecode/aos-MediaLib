@@ -87,7 +87,6 @@ import java.util.List;
 import java.util.PriorityQueue;
 import java.util.Random;
 
-import io.sentry.SentryLevel;
 
 public class VideoProvider extends ContentProvider implements DefaultLifecycleObserver {
     private static final Logger log = LoggerFactory.getLogger(VideoProvider.class);
@@ -1508,7 +1507,7 @@ public class VideoProvider extends ContentProvider implements DefaultLifecycleOb
         }
         if (foreground) {
             if (log.isDebugEnabled()) log.debug("handleForeGround: app is foreground VideoStoreImportService.startService");
-            ArchosUtils.addBreadcrumb(SentryLevel.INFO, "handleForeGround", "app is foreground VideoStoreImportService.startService");
+            ArchosUtils.addBreadcrumb("handleForeGround", "app is foreground VideoStoreImportService.startService");
             // D14: only when there is likely something to find (back within 30 min: no; else not in the last 6 h).
             if (ForegroundImportRule.dueAndRecord(context))
                 VideoStoreImportService.startService(getContext());

@@ -66,7 +66,6 @@ import com.archos.mediascraper.Scraper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import io.sentry.SentryLevel;
 
 public class VideoStoreImportService extends Service implements Handler.Callback, DefaultLifecycleObserver
 {
@@ -149,7 +148,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
             serviceIntent.setData(broadcast.getData());
             if (log.isDebugEnabled())
                 log.debug("startIfHandles: apps is foreground startService and pass intent to self");
-            ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.startIfHandles",
+            ArchosUtils.addBreadcrumb("VideoStoreImportService.startIfHandles",
                                       "apps is foreground mContext.startService and pass intent to self");
             context.startService(serviceIntent);
             return true;
@@ -215,7 +214,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
         n = createNotification();
         if (log.isDebugEnabled())
             log.debug("onCreate: create notification + startService {}", NOTIFICATION_ID);
-        ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.onCreate",
+        ArchosUtils.addBreadcrumb("VideoStoreImportService.onCreate",
                                   "created notification + startService " + NOTIFICATION_ID + " notification null? " +
                                       (n == null));
         // importer logic
@@ -329,7 +328,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
         if (log.isDebugEnabled())
             log.debug("onStartCommand:{} flags:{} startId:{} getAction {}", intent, flags, startId,
                       ((intent != null) ? intent.getAction() : "null"));
-        ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.onStartCommand",
+        ArchosUtils.addBreadcrumb("VideoStoreImportService.onStartCommand",
                                   "created notification + startService " + NOTIFICATION_ID + " notification null? " +
                                       (n == null));
         if (intent == null || intent.getAction() == null)
@@ -346,7 +345,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
                     if (log.isDebugEnabled())
                         log.debug("onStartCommand: intent == null || intent.getAction() == null, sActive == true, do "
                                   + "MESSAGE_IMPORT_INCR (post-Android P)");
-                    ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.onStartCommand",
+                    ArchosUtils.addBreadcrumb("VideoStoreImportService.onStartCommand",
                                               "intent null, sActive true do MESSAGE_IMPORT_INCR (post-Android P)");
                     m = mHandler.obtainMessage(MESSAGE_IMPORT_INCR, DONT_KILL_SELF, 0);
                 }
@@ -356,7 +355,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
                     if (log.isDebugEnabled())
                         log.debug("onStartCommand: intent == null || intent.getAction() == null, sActive == true, do "
                                   + "MESSAGE_IMPORT_FULL (pre-Android P)");
-                    ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.onStartCommand",
+                    ArchosUtils.addBreadcrumb("VideoStoreImportService.onStartCommand",
                                               "intent null, sActive true do MESSAGE_IMPORT_FULL (pre-Android P)");
                     m = mHandler.obtainMessage(MESSAGE_IMPORT_FULL, DONT_KILL_SELF, 0);
                 }
@@ -368,7 +367,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
                 if (log.isDebugEnabled())
                     log.debug("onStartCommand: intent == null || intent.getAction() == null, sActive == false, do "
                               + "MESSAGE_IMPORT_FULL");
-                ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.onStartCommand",
+                ArchosUtils.addBreadcrumb("VideoStoreImportService.onStartCommand",
                                           "intent null, sActive false do MESSAGE_IMPORT_FULL");
                 m = mHandler.obtainMessage(MESSAGE_IMPORT_FULL, DONT_KILL_SELF, 0);
                 sActive = true;
@@ -392,7 +391,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
             {
                 if (log.isDebugEnabled())
                     log.debug("ACTION_MEDIA_SCANNER_FINISHED {}", intent.getData());
-                ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.onStartCommand",
+                ArchosUtils.addBreadcrumb("VideoStoreImportService.onStartCommand",
                                           "ACTION_MEDIA_SCANNER_FINISHED" + intent.getData());
                 // happens rarely, on boot and when inserting / ejecting sd cards
                 removeAllMessages(mHandler);
@@ -408,7 +407,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
             {
                 if (log.isDebugEnabled())
                     log.debug("ACTION_MEDIA_SCANNER_STARTED {}", intent.getData());
-                ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.onStartCommand",
+                ArchosUtils.addBreadcrumb("VideoStoreImportService.onStartCommand",
                                           "ACTION_MEDIA_SCANNER_STARTED " + intent.getData());
                 removeAllMessages(mHandler);
                 if (log.isTraceEnabled())
@@ -419,7 +418,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
             {
                 if (log.isDebugEnabled())
                     log.debug("onStartCommand: ACTION_VIDEO_SCANNER_METADATA_UPDATE {}", intent.getData());
-                ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.onStartCommand",
+                ArchosUtils.addBreadcrumb("VideoStoreImportService.onStartCommand",
                                           "ACTION_MEDIA_SCANNER_STARTED " + intent.getData());
                 // requests to update metadata are processed directly and don't impact importing
                 if (log.isDebugEnabled())
@@ -429,7 +428,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
             }
             else if (ArchosMediaIntent.isVideoRemoveIntent(action))
             {
-                ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.onStartCommand",
+                ArchosUtils.addBreadcrumb("VideoStoreImportService.onStartCommand",
                                           "removeIntent " + intent.getData());
                 // requests to remove files are processed directly and don't impact importing
                 Message m = mHandler.obtainMessage(MESSAGE_REMOVE_FILE, startId, flags, intent.getData());
@@ -439,7 +438,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
             {
                 if (log.isDebugEnabled())
                     log.debug("onStartCommand: Import disabled due to shutdown");
-                ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.onStartCommand",
+                ArchosUtils.addBreadcrumb("VideoStoreImportService.onStartCommand",
                                           "ACTION_SHUTDOWN");
                 Message m = mHandler.obtainMessage(MESSAGE_KILL, startId, flags);
                 mHandler.sendMessageDelayed(m, 1000);
@@ -454,7 +453,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
             {
                 if (log.isDebugEnabled())
                     log.debug("onStartCommand: ACTION_VIDEO_SCANNER_IMPORT_INCR {}", intent.getData());
-                ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.onStartCommand",
+                ArchosUtils.addBreadcrumb("VideoStoreImportService.onStartCommand",
                                           "ACTION_VIDEO_SCANNER_IMPORT_INCR " + intent.getData());
                 removeAllMessages(mHandler);
                 Message m = mHandler.obtainMessage(MESSAGE_IMPORT_INCR, startId, flags);
@@ -464,14 +463,14 @@ public class VideoStoreImportService extends Service implements Handler.Callback
             {
                 if (log.isDebugEnabled())
                     log.debug("onStartCommand: ACTION_MEDIA_SCANNER_SCAN_FILE {}", intent.getData());
-                ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.onStartCommand",
+                ArchosUtils.addBreadcrumb("VideoStoreImportService.onStartCommand",
                                           "ACTION_MEDIA_SCANNER_SCAN_FILE " + intent.getData());
                 Message m = mHandler.obtainMessage(MESSAGE_UPDATE_METADATA, startId, flags, intent.getData());
                 m.sendToTarget();
             }
             else
             {
-                ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.onStartCommand",
+                ArchosUtils.addBreadcrumb("VideoStoreImportService.onStartCommand",
                                           "intent not treated, stopForeground");
                 log.warn("onStartCommand: intent not treated, stopForeground");
                 // not calling handleMessage thus stopForeground
@@ -504,7 +503,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
 
         mContext = context;
         Intent intent = new Intent(context, VideoStoreImportService.class);
-        ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.startService",
+        ArchosUtils.addBreadcrumb("VideoStoreImportService.startService",
                                   "app in foreground calling startService");
         if (log.isDebugEnabled())
             log.debug("startService: app in foreground, starting service");
@@ -524,7 +523,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
     {
         if (log.isDebugEnabled())
             log.debug("stopService");
-        ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.stopService", "stopping service");
+        ArchosUtils.addBreadcrumb("VideoStoreImportService.stopService", "stopping service");
         Intent intent = new Intent(context, VideoStoreImportService.class);
         intent.setAction(Intent.ACTION_SHUTDOWN);
         context.stopService(intent);
@@ -596,14 +595,14 @@ public class VideoStoreImportService extends Service implements Handler.Callback
             {
                 if (log.isDebugEnabled())
                     log.debug("handleMessage: stopSelf");
-                ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.handleMessage",
+                ArchosUtils.addBreadcrumb("VideoStoreImportService.handleMessage",
                                           "MESSAGE_KILL: stopSelf");
                 sActive = false;
                 stopSelf(msg.arg1);
             }
             else
             {
-                ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.handleMessage",
+                ArchosUtils.addBreadcrumb("VideoStoreImportService.handleMessage",
                                           "MESSAGE_KILL: do not stopSelf");
                 if (log.isDebugEnabled())
                     log.debug("handleMessage: MESSAGE_KILL: do not stopSelf");
@@ -1061,7 +1060,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
             }
             catch (RuntimeException e)
             {
-                ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.processDeleteFileAndVobCallback",
+                ArchosUtils.addBreadcrumb("VideoStoreImportService.processDeleteFileAndVobCallback",
                                           "crash " + e.getMessage());
                 PreviewLocalImportTrace.problem("processDeleteFileAndVobCallback", e);
                 log.error("processDeleteFileAndVobCallback: SQLException or IllegalStateException", e);
@@ -1258,7 +1257,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
         isForeground = false;
         if (log.isDebugEnabled())
             log.debug("onStop: LifecycleOwner app in background, stopSelf");
-        ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.onStop (lifecycle)",
+        ArchosUtils.addBreadcrumb("VideoStoreImportService.onStop (lifecycle)",
                                   "app is in background stopSelf");
         cleanup();
         stopSelf();
@@ -1370,7 +1369,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
         {
             if (log.isDebugEnabled())
                 log.debug("onStart: onForeGround && ImportState.isDirty MESSAGE_IMPORT_FULL");
-            ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.onStart",
+            ArchosUtils.addBreadcrumb("VideoStoreImportService.onStart",
                                       "app is foreground ImportState.isDirty MESSAGE_IMPORT_FULL");
             mHandler.obtainMessage(MESSAGE_IMPORT_FULL, DONT_KILL_SELF, 0).sendToTarget();
         }
