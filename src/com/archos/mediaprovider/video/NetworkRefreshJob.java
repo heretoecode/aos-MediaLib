@@ -32,6 +32,11 @@ public class NetworkRefreshJob extends JobService {
     public boolean onStartJob(JobParameters params) {
         if (log.isDebugEnabled()) log.debug("onStartJob");
         Context context = getApplicationContext();
+        // D10 (0.158.8): scans only run while the app is open. Woken in the background, do nothing and set no next
+        // timer: the app sets it again, and runs a rescan that fell due, when it is next in front.
+        if (!androidx.lifecycle.ProcessLifecycleOwner.get().getLifecycle().getCurrentState().isAtLeast(
+                androidx.lifecycle.Lifecycle.State.STARTED))
+            return false;
         Intent intent = new Intent(context, NetworkAutoRefresh.class);
         intent.setAction(NetworkAutoRefresh.ACTION_RESCAN_INDEXED_FOLDERS);
         intent.setPackage(context.getPackageName());

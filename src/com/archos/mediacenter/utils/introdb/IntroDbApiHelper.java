@@ -193,7 +193,7 @@ public class IntroDbApiHelper
         return null;
     }
 
-    private static IntroDbResult parseMedia(JSONObject json)
+    static IntroDbResult parseMedia(JSONObject json)
     {
         IntroDbResult result = new IntroDbResult();
         result.setType(json.optString("type", null));
@@ -203,14 +203,15 @@ public class IntroDbApiHelper
             result.setSeason(json.optInt("season"));
         if (json.has("episode") && !json.isNull("episode"))
             result.setEpisode(json.optInt("episode"));
-        parseSegments(json, "intro", result.getIntro());
-        parseSegments(json, "recap", result.getRecap());
-        parseSegments(json, "credits", result.getCredits());
-        parseSegments(json, "preview", result.getPreview());
+        parseSegments(json, "intro", result.getIntro(), true);
+        parseSegments(json, "recap", result.getRecap(), true);
+        parseSegments(json, "credits", result.getCredits(), false);
+        parseSegments(json, "preview", result.getPreview(), false);
         return result;
     }
 
-    private static void parseSegments(JSONObject root, String key, List<IntroDbResult.Segment> out)
+    private static void parseSegments(JSONObject root, String key, List<IntroDbResult.Segment> out,
+                                      boolean introOrRecap)
     {
         if (!root.has(key) || root.isNull(key))
             return;
@@ -224,11 +225,32 @@ public class IntroDbApiHelper
                 continue;
             Long startMs = optNullableLong(segment, "start_ms");
             Long endMs = optNullableLong(segment, "end_ms");
-            // v4 uses end_ms == 0 as the "no segment" marker: not a skip.
-            if (endMs != null && endMs <= 0)
+            // N1 (NOVA e5886e04, 0.158.8): v4 marks "no segment" with zero bounds: end 0 for intro / recap, start 0
+            // for credits / preview. A credits entry {start_ms: 0, end_ms: null} used to become a skip over the
+            // whole episode.
+            if (!isUsableSegment(startMs, endMs, introOrRecap))
+            {
+                if (log.isDebugEnabled())
+                    log.debug("parseSegments: dropping invalid {} segment {} -> {}", key, startMs, endMs);
                 continue;
+            }
             out.add(new IntroDbResult.Segment(startMs, endMs));
         }
+    }
+
+    static boolean isUsableSegment(Long startMs, Long endMs, boolean introOrRecap)
+    {
+        if (startMs != null && startMs < 0)
+            return false;
+        if (endMs != null && endMs <= 0)
+            return false;
+        if (introOrRecap)
+        {
+            // Intro and recap: the start may be open (the beginning); the end is needed.
+            return endMs != null && (startMs == null || endMs > startMs);
+        }
+        // Credits and preview: a start after zero is needed; the end may be open (the end of the video).
+        return startMs != null && startMs > 0 && (endMs == null || endMs > startMs);
     }
 
     private static Long optNullableLong(JSONObject object, String key)

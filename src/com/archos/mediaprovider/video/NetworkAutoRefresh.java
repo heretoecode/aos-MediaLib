@@ -457,9 +457,20 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
         if (log.isDebugEnabled())
             log.debug("onStop: lifecycle foreground");
         isForeground = true;
+        // D10 (0.158.8): the timer only runs while the app is open (scans never run in the background), so it is
+        // set again here, and a rescan that fell due while the app was away runs now instead.
+        boolean due = NetworkScannerUtil.rescanDue(mApplication);
+        NetworkScannerUtil.scheduleJob(mApplication);
         if (autoRescanAtStart(mApplication))
         {
             forceRescan(mApplication);
+        }
+        else if (due && SupernovaLibraryPolicy.configured(mApplication))
+        {
+            Intent intent = new Intent(mApplication, NetworkAutoRefresh.class);
+            intent.setAction(ACTION_RESCAN_INDEXED_FOLDERS);
+            intent.setPackage(mApplication.getPackageName());
+            mApplication.sendBroadcast(intent);
         }
     }
 
@@ -468,5 +479,8 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
         isForeground = false;
         if (log.isDebugEnabled())
             log.debug("onStop: lifecycle background");
+        // D10 (0.158.8): no hourly wake-ups while the app is away; the app started on the hour 31 times in a week
+        // only to find it could not scan.
+        NetworkScannerUtil.pauseJob(mApplication);
     }
 }

@@ -1277,13 +1277,16 @@ public class VideoStoreImportImpl
                     continue;
                 }
                 PreviewLocalImportTrace.source(path);
-                if (context instanceof VideoStoreImportService)
-                {
-                    ((VideoStoreImportService)context).updateScanNotification(remaining, path);
-                }
                 if (SupernovaLibraryPolicy.excluded(context, Uri.parse(path)))
                     continue;
                 Job job = new Job(path, id, blacklist);
+                // N4 (NOVA 24c7811, 0.158.8): MediaStore.Files also holds pictures and other rows that are not
+                // videos; only video metadata reading shows progress, so a picture-only pass never leaves a
+                // lingering "0/0" import notification.
+                if (job.mRetrieve && context instanceof VideoStoreImportService)
+                {
+                    ((VideoStoreImportService)context).updateScanNotification(remaining, path);
+                }
                 if (log.isDebugEnabled())
                     log.debug("handleScanCursor: scanning {}", job.mPath);
                 // update property with current file

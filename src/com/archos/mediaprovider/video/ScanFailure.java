@@ -24,6 +24,12 @@ public final class ScanFailure
         }
     }
 
+    /** D2 (0.158.8): where this worker's scan is now, so a cut-short wait for the lock is told from a failure. */
+    public static String currentStage()
+    {
+        return CURRENT.get().stage;
+    }
+
     public static void record(String stage, Throwable failure)
     {
         ScanFailure current = CURRENT.get();

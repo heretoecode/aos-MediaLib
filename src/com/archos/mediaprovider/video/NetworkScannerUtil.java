@@ -45,6 +45,23 @@ public class NetworkScannerUtil {
         }
     }
 
+    static final String NEXT_RESCAN_AT = "supernova_next_rescan_at";
+
+    /** D10 (0.158.8): a scheduled rescan time passed while the app was away. */
+    static boolean rescanDue(Context context) {
+        long next = PreferenceManager.getDefaultSharedPreferences(context).getLong(NEXT_RESCAN_AT, 0);
+        return next > 0 && System.currentTimeMillis() >= next;
+    }
+
+    /** D10 (0.158.8): the app left the screen; the timer waits for it to come back (the due time is kept). */
+    static void pauseJob(Context context) {
+        if (context == null)
+            return;
+        JobScheduler jobScheduler = context.getSystemService(JobScheduler.class);
+        if (jobScheduler != null)
+            jobScheduler.cancel(JOBID_NETSCANNER);
+    }
+
     public static void scheduleNewRescan(Context context, int startingTimeOfDay, int periode, boolean setPreference){
         if (log.isDebugEnabled()) log.debug("scheduleNewRescan: resetting alarm starting at {}h, period: {}h", String.valueOf(startingTimeOfDay / 1000 / 60 / 60), String.valueOf(periode / 1000 / 60 / 60));
 
@@ -83,6 +100,7 @@ public class NetworkScannerUtil {
             if (log.isDebugEnabled()) log.debug("scheduleNewRescan: launching at {}", S);
             if (log.isDebugEnabled()) log.debug("scheduleNewRescan: launching in {} minutes", (nextStart - now) / 1000 / 60);
 
+            PreferenceManager.getDefaultSharedPreferences(context).edit().putLong(NEXT_RESCAN_AT, nextStart).apply();
             long delay = Math.max(1L, nextStart - System.currentTimeMillis());
             // A deadline is only the latest run time. Without minimum latency an otherwise
             // unconstrained job is eligible immediately, which made this job reschedule itself
@@ -100,6 +118,7 @@ public class NetworkScannerUtil {
             if (log.isDebugEnabled()) log.debug("scheduleNewRescan: job scheduled");
         } else {
             jobScheduler.cancel(JOBID_NETSCANNER);
+            PreferenceManager.getDefaultSharedPreferences(context).edit().remove(NEXT_RESCAN_AT).apply();
             if (log.isDebugEnabled()) log.debug("scheduleNewRescan: job canceled");
         }
     }

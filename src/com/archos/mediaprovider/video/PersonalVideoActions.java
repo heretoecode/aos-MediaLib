@@ -299,7 +299,14 @@ public final class PersonalVideoActions
         return value.toString();
     }
 
-    /** Serialises a scan's final metadata save with role changes; -2 means deliberately personal. */
+    /** D1 (0.158.8): the save could not get the scan lock in time; the title stays unmatched and is tried later. */
+    public static final long MATCH_DEFERRED = -3;
+
+    /**
+     * Serialises a scan's final metadata save with role changes; -2 means deliberately personal, -1 a failed save and
+     * {@link #MATCH_DEFERRED} a save whose wait for the scan lock was cut short. It never throws for the lock: before
+     * 0.158.8 an interrupted wait escaped the matching worker and ended the whole app (six crashes, 20 and 22 Nov).
+     */
     public static long saveIfMatchable(Context context, long id, com.archos.mediascraper.BaseTags tags)
     {
         try (ScanProcessLock lock = ScanProcessLock.acquire(new File(context.getFilesDir(), "supernova-scan.lock"),
@@ -307,9 +314,19 @@ public final class PersonalVideoActions
         {
             return isPersonal(context, id) ? -2 : tags.save(context, id);
         }
+        catch (java.io.InterruptedIOException waiting)
+        {
+            // Keep the worker's stop request visible to its loop, and try this title on the next run.
+            Thread.currentThread().interrupt();
+            org.slf4j.LoggerFactory.getLogger(PersonalVideoActions.class)
+                .info("match_deferred: scan_waiting for the scan lock, title {} kept for the next run", id);
+            return MATCH_DEFERRED;
+        }
         catch (IOException unavailable)
         {
-            throw new IllegalStateException("Matching ownership unavailable", unavailable);
+            org.slf4j.LoggerFactory.getLogger(PersonalVideoActions.class)
+                .warn("match_deferred: scan lock unavailable for title {}", id, unavailable);
+            return -1;
         }
     }
 

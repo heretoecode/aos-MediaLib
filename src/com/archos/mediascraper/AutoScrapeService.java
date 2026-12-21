@@ -1253,6 +1253,9 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
                                             long savedId = com.archos.mediaprovider.video.PersonalVideoActions.saveIfMatchable(
                                                 AutoScrapeService.this, ID, tags);
                                             DeleteFileCallback.DO_NOT_DELETE.clear();
+                                            if (savedId == com.archos.mediaprovider.video.PersonalVideoActions
+                                                              .MATCH_DEFERRED)
+                                                return; // D1: stopping; the title stays unmatched for the next run
                                             if (savedId < 0 && savedId != -2)
                                             {
                                                 log.warn("startScraping: NFO save failed for ID {}", ID);
@@ -1430,6 +1433,12 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
                                             return;
                                         long savedId = com.archos.mediaprovider.video.PersonalVideoActions.saveIfMatchable(
                                             AutoScrapeService.this, ID, result.tag);
+                                        if (savedId == com.archos.mediaprovider.video.PersonalVideoActions
+                                                          .MATCH_DEFERRED)
+                                        {
+                                            DeleteFileCallback.DO_NOT_DELETE.clear();
+                                            return; // D1: stopping; the title stays unmatched for the next run
+                                        }
                                         if (savedId == -2)
                                         {
                                             notScraped = false;

@@ -218,6 +218,26 @@ final class NetworkScanLedger
         }
     }
 
+    /**
+     * D2 (0.158.8): the scan's wait for its turn was cut short. It is not a failure: no {@code scan_failed} is
+     * recorded, the source shows as waiting ("queued"), and the scan runs again from {@link DeferredScans}.
+     */
+    static synchronized void defer(Member member)
+    {
+        if (!pending(member))
+            return;
+        member.terminal = true;
+        if (member.acknowledgement != null)
+            member.acknowledgement.cancel(false);
+        if (member.sourceDeadline != null)
+            member.sourceDeadline.cancel(false);
+        MEMBERS.remove(member.id);
+        member.failureStage = "scan_waiting";
+        AutoScrapeService.completeNetworkScan(member.batch, false, false);
+        NetworkScannerServiceVideo.previewScanEvent(member.context, member.uri, "queued", Long.toString(member.batch),
+                                                    -1, 0, 0, 0, -1);
+    }
+
     static synchronized void cancelOwner(Object service)
     {
         for (Member member : new ArrayList<>(MEMBERS.values()))

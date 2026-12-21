@@ -604,8 +604,10 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                         }
                         catch (java.io.IOException waited)
                         {
-                            // Cancelled or closed while waiting its turn.
-                            NetworkScanLedger.reject(member);
+                            // D2 (0.158.8): closed while waiting its turn is not a failed scan; it runs again when
+                            // the app is next in front.
+                            DeferredScans.remember(NetworkScannerServiceVideo.this, uri);
+                            NetworkScanLedger.defer(member);
                         }
                         finally
                         {
@@ -1023,6 +1025,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         long start = log.isDebugEnabled() ? System.currentTimeMillis() : 0;
         boolean scanResolved = false;
         boolean scanHadDbError = false;
+        boolean scanDeferred = false;
         previewAdded = 0;
         previewUpdated = 0;
         previewBatchId = previewBatch(batchId);
@@ -1045,8 +1048,29 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         }
         catch (java.io.IOException failure)
         {
-            ScanFailure.record("process_lock", failure);
-            scanHadDbError = true;
+            if (DeferredScans.isWaitCutShort(failure))
+            {
+                // D2 (0.158.8): the wait for the scan lock was cut short; this scan waits its turn again.
+                scanDeferred = true;
+                DeferredScans.remember(this, what);
+            }
+            else
+            {
+                ScanFailure.record("process_lock", failure);
+                scanHadDbError = true;
+            }
+        }
+        catch (java.util.concurrent.CancellationException waiting)
+        {
+            // Only the service closing while this scan waited is "waiting"; a scan cancelled on purpose fails.
+            if (!mClosing || !"process_lock".equals(ScanFailure.currentStage()))
+            {
+                ScanFailure.record("traversal", waiting);
+                scanHadDbError = true;
+                throw waiting;
+            }
+            scanDeferred = true;
+            DeferredScans.remember(this, what);
         }
         catch (RuntimeException failure)
         {
@@ -1063,7 +1087,17 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
             // no longer depends on whichever thread happens to finish last.
             try
             {
-                if (member != null)
+                if (member != null && scanDeferred)
+                {
+                    NetworkScanLedger.defer(member);
+                }
+                else if (scanDeferred)
+                {
+                    // The batch still counts this scan as done, so it is never left waiting on it.
+                    com.archos.mediascraper.AutoScrapeService.completeNetworkScan(batchId, false, false);
+                    previewScanEvent(what, "queued");
+                }
+                else if (member != null)
                 {
                     NetworkScanLedger.finish(member, scanHadDbError || !scanResolved, scanResolved, sFilesFoundCount,
                                              previewAdded, previewUpdated, previewRemoved);
@@ -1130,8 +1164,10 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         ScanIoScope.checkpoint();
         if (ProviderDiscoveryGate.excludes(this, what))
         {
-            ScanFailure.record("provider_ownership", new IllegalStateException("Source is owned by a provider API"));
-            return new ScanResult(false, false);
+            // D6 (0.158.8): the provider's own connection (Put.io's API) finds this source's titles; WebDAV stays for
+            // playing and deleting. Nothing to scan here is not a failed scan.
+            log.info("performScan: provider_ownership, the source is found through its provider's API; skipped");
+            return new ScanResult(true, false);
         }
         mFoundFiles = 0;
         sFilesFoundCount = 0;
@@ -2548,5 +2584,22 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         if (log.isDebugEnabled())
             log.debug("onStart: LifecycleOwner app in foreground");
         isForeground = true;
+        runDeferredScans(this);
+    }
+
+    /** D2 (0.158.8): scans that were waiting their turn when the service closed run again, one after another. */
+    static void runDeferredScans(Context context)
+    {
+        for (Uri uri : DeferredScans.takeAll(context))
+        {
+            try
+            {
+                startIfHandles(context, new Intent(ArchosMediaIntent.ACTION_VIDEO_SCANNER_SCAN_FILE, uri));
+            }
+            catch (RuntimeException failure)
+            {
+                log.warn("runDeferredScans: could not queue {} again", uri, failure);
+            }
+        }
     }
 }

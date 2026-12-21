@@ -587,6 +587,11 @@ public class VideoStoreImportService extends Service implements Handler.Callback
             // commands (remove file, metadata update, etc.) do not go through doImport()
             // and were previously leaving the foreground notification visible forever.
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
+            // N4 (NOVA 24c7811, 0.158.8): progress is posted with notify(), not startForeground(), so
+            // stopForeground alone cannot remove it while this service stays alive. Clear it even when the last
+            // command had no files to process.
+            if (nm != null)
+                nm.cancel(NOTIFICATION_ID);
             if (msg.arg1 != DONT_KILL_SELF)
             {
                 if (log.isDebugEnabled())
@@ -690,6 +695,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
         PreviewLocalImportTrace.begin(this, fullMode);
         previewImportAttempted = false;
         boolean returned = false;
+        boolean waitCutShort = false;
         try (ScanProcessLock processLock =
                  ScanProcessLock.acquire(new java.io.File(getFilesDir(), "supernova-scan.lock"), () -> !isForeground))
         {
@@ -698,7 +704,17 @@ public class VideoStoreImportService extends Service implements Handler.Callback
         }
         catch (java.io.IOException failure)
         {
-            PreviewLocalImportTrace.problem("process_lock", failure);
+            if (DeferredScans.isWaitCutShort(failure))
+            {
+                // D2 (0.158.8): the app left the screen while this import waited its turn. It is not a failure;
+                // the import runs again when the app is next in front (the volume observer queues it).
+                waitCutShort = true;
+                log.info("local import: scan_waiting, the wait for the scan lock ended as the app left the screen");
+            }
+            else
+            {
+                PreviewLocalImportTrace.problem("process_lock", failure);
+            }
         }
         catch (RuntimeException failure)
         {
@@ -707,8 +723,9 @@ public class VideoStoreImportService extends Service implements Handler.Callback
         }
         finally
         {
-            PreviewLocalImportTrace.finish(returned,
-                                           previewImportAttempted && VideoStoreImportImpl.previewImportInterrupted());
+            PreviewLocalImportTrace.finish(returned, waitCutShort ||
+                                                         previewImportAttempted &&
+                                                             VideoStoreImportImpl.previewImportInterrupted());
         }
     }
 
