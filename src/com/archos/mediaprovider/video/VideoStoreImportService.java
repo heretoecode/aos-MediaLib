@@ -198,7 +198,15 @@ public class VideoStoreImportService extends Service implements Handler.Callback
         mHandlerThread.start();
         Looper looper = mHandlerThread.getLooper();
         // associate a handler with the new thread
-        mHandler = new Handler(looper, this);
+        mHandler = new Handler(looper, this) {
+            @Override public boolean sendMessageAtTime(Message message,long time) {
+                boolean importing=message.what==MESSAGE_IMPORT_FULL||message.what==MESSAGE_IMPORT_INCR;
+                if(importing)PreviewLocalImportTrace.queued(VideoStoreImportService.this,this,message,message.what==MESSAGE_IMPORT_FULL);
+                boolean accepted=super.sendMessageAtTime(message,time);
+                if(importing&&!accepted)PreviewLocalImportTrace.rejected(message);
+                return accepted;
+            }
+        };
         // associate content observer that reports in background thread
         mContentObserver = new ContentChangeObserver(mHandler);
 
@@ -270,6 +278,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
         if (intent == null || intent.getAction() == null) {
             removeAllMessages(mHandler);
             Message m;
+            boolean previewInitialStart=!sActive;
             if (sActive) { // not first start
                 // Post-Android P: Use incremental import since our enhanced volume management handles external storage properly
                 if (Build.VERSION.SDK_INT > Build.VERSION_CODES.P) {
@@ -294,6 +303,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
             // assume this is the initial import although there could be data in the db already.
             // we also may need to init scraper default content
             mNeedToInitScraper = true;
+            m.getData().putString("preview_trigger",previewInitialStart?"startup":"resume");
             mHandler.sendMessageDelayed(m, 1000);
         } else {
             // forward startId to handler thread
@@ -306,6 +316,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
                 // happens rarely, on boot and when inserting / ejecting sd cards
                 removeAllMessages(mHandler);
                 Message m = mHandler.obtainMessage(MESSAGE_IMPORT_FULL, startId, flags);
+                m.getData().putString("preview_trigger","android_scan");
                 mHandler.sendMessageDelayed(m, 1000);
                 mNeedToInitScraper = true;
                 if (log.isTraceEnabled()) log.trace("onStartCommand: ImportState.VIDEO.setAndroidScanning(false)");
@@ -408,6 +419,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
 
     /** handler implementation, called in background thread */
     public boolean handleMessage(Message msg) {
+        if(msg.what==MESSAGE_IMPORT_FULL||msg.what==MESSAGE_IMPORT_INCR)PreviewLocalImportTrace.starting(msg);
         if (log.isDebugEnabled()) log.debug("handleMessage:{} what:{} startid:{}", msg, msg.what, msg.arg1);
         switch (msg.what) {
             case MESSAGE_KILL:
@@ -494,18 +506,34 @@ public class VideoStoreImportService extends Service implements Handler.Callback
     }
 
     /** starts import, fullMode decides which import implementation is used */
+    private boolean previewImportAttempted;
     private void doImport(boolean fullMode) {
+        PreviewLocalImportTrace.begin(this, fullMode);
+        previewImportAttempted = false;
+        boolean returned = false;
+        try {
+            doImportTracked(fullMode);
+            returned = true;
+        } finally {
+            PreviewLocalImportTrace.finish(returned, previewImportAttempted && VideoStoreImportImpl.previewImportInterrupted());
+        }
+    }
+
+    private void doImportTracked(boolean fullMode) {
         if (log.isDebugEnabled()) log.debug("doImport: fullMode={}, notificationId={}", fullMode, NOTIFICATION_ID);
         if (! canReadExternalStorage(this)) {
+            PreviewLocalImportTrace.problem();
             if (log.isDebugEnabled()) log.debug("doImport: no read permission : stop import");
             return;
         } else
             if (log.isDebugEnabled()) log.debug("doImport: read permission : continue import");
         if (!isForeground) {
+            PreviewLocalImportTrace.problem();
             if (log.isDebugEnabled()) log.debug("doImport: import request ignored due to device shutdown.");
             return;
         }
         long start = System.currentTimeMillis();
+        previewImportAttempted = true;
         if (fullMode)
             mImporter.doFullImport();
         else
@@ -526,7 +554,9 @@ public class VideoStoreImportService extends Service implements Handler.Callback
         // This is needed because the ContentObserver may not reliably trigger during batch inserts
         if (com.archos.mediascraper.AutoScrapeService.isEnable(this)) {
             if (log.isDebugEnabled()) log.debug("doImport: starting AutoScrapeService after scan completion");
-            com.archos.mediascraper.AutoScrapeService.startService(this);
+            PreviewLocalImportTrace.phase(com.archos.mediascraper.AutoScrapeService.requestService(this) ? "metadata_queued" : "metadata_failed");
+        } else {
+            PreviewLocalImportTrace.phase("metadata_skipped");
         }
     }
 
@@ -550,6 +580,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
             db.execSQL("delete from studio where _id in (select _id from v_studio_deletable)");
             db.execSQL("delete from genre where _id in (select _id from v_genre_deletable)");
         } catch (SQLException | IllegalStateException e) {
+            PreviewLocalImportTrace.problem();
             log.error("processDeleteFileAndVobCallback: SQLException or IllegalStateException",e);
         } finally {
             if (c != null) c.close();
@@ -584,17 +615,20 @@ public class VideoStoreImportService extends Service implements Handler.Callback
                 try {
                     db.execSQL("DELETE FROM delete_files WHERE name IN (SELECT " + column + " FROM " + table + " WHERE " + column + " IS NOT NULL)");
                 } catch (SQLException e) {
+                    PreviewLocalImportTrace.problem();
                     log.error("processDeleteFileAndVobCallback: Error protecting metadata from {}.{}", table, column, e);
                     protectionSuccess = false;
                     break;
                 }
             }
         } catch (Exception e) {
+            PreviewLocalImportTrace.problem();
             log.error("processDeleteFileAndVobCallback: unexpected error during protection phase", e);
             protectionSuccess = false;
         }
 
         if (!protectionSuccess) {
+            PreviewLocalImportTrace.problem();
             log.error("processDeleteFileAndVobCallback: protection phase failed, ABORTING disk deletion to prevent data loss");
             return;
         }
@@ -606,6 +640,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
             remainingDeleteFiles = (int) DatabaseUtils.longForQuery(db,
                     "SELECT COUNT(*) FROM delete_files", null);
         } catch (RuntimeException e) {
+            PreviewLocalImportTrace.problem();
             log.error("processDeleteFileAndVobCallback: unable to count delete_files", e);
             return;
         }
@@ -649,6 +684,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
                                 deletedFromBatch += db.delete("delete_files", BaseColumns._ID + "=? AND name=?",
                                         new String[] {String.valueOf(id), path});
                         } catch (SQLException sqlE) {
+                            PreviewLocalImportTrace.problem();
                             log.error("processDeleteFileAndVobCallback: SQLException", sqlE);
                         }
                     }
@@ -657,12 +693,14 @@ public class VideoStoreImportService extends Service implements Handler.Callback
                         ImportState.VIDEO.setNumberOfFilesRemainingToDelete(remainingDeleteFiles);
                         updateDeleteNotification(remainingDeleteFiles, "");
                         if (deletedFromBatch == 0) {
+                            PreviewLocalImportTrace.problem();
                             log.error("processDeleteFileAndVobCallback: delete_files batch made no progress ({} remaining), stopping cleanup for this import",
                                     remainingDeleteFiles);
                             break;
                         }
                     }
                 } catch (RuntimeException e) {
+                    PreviewLocalImportTrace.problem();
                     log.error("processDeleteFileAndVobCallback: SQLException or IllegalStateException or CursorWindowAllocationException",e);
                     if (CRASH_ON_ERROR) throw new RuntimeException(e);
                     break;
@@ -703,11 +741,13 @@ public class VideoStoreImportService extends Service implements Handler.Callback
                         else
                             db.execSQL("DELETE FROM vob_insert WHERE _id=" + String.valueOf(id) + " AND name='" + path + "'");
                     } catch (SQLException sqlE) {
+                        PreviewLocalImportTrace.problem();
                         log.error("processDeleteFileAndVobCallback: SQLException", sqlE);
                     }
                 }
             } catch (RuntimeException e) {
                 ArchosUtils.addBreadcrumb(SentryLevel.INFO, "VideoStoreImportService.processDeleteFileAndVobCallback", "crash " + e.getMessage());
+                PreviewLocalImportTrace.problem();
                 log.error("processDeleteFileAndVobCallback: SQLException or IllegalStateException",e);
                 if (CRASH_ON_ERROR) throw new RuntimeException(e);
                 break;
@@ -768,6 +808,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
         handler.removeMessages(MESSAGE_KILL);
         handler.removeMessages(MESSAGE_IMPORT_FULL);
         handler.removeMessages(MESSAGE_IMPORT_INCR);
+        PreviewLocalImportTrace.cancelQueued(handler);
     }
 
     /** ContentObserver that triggers import when data changed. */
@@ -786,6 +827,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
                 if (log.isDebugEnabled()) log.debug("onChange: triggering VIDEO_SCANNER_IMPORT_INCR");
                 removeAllMessages(mHandler);
                 Message msg = mHandler.obtainMessage(MESSAGE_IMPORT_INCR, DONT_KILL_SELF, 0);
+                msg.getData().putString("preview_trigger","content_change");
                 mHandler.sendMessageDelayed(msg, 1000);
             } else {
                 if (log.isDebugEnabled()) log.debug("onChange: NOT triggering import - importOk={}, mHandler is {}", importOk(), (mHandler == null ? "null" : "not null"));
@@ -835,6 +877,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
 
         // Stop the handler thread
         if (mHandlerThread != null) {
+            PreviewLocalImportTrace.cancelQueued(mHandler);
             mHandlerThread.quit();
             mHandlerThread = null;
         }

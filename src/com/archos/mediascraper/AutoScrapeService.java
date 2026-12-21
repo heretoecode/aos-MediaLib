@@ -195,12 +195,17 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
     }
 
     public static void startService(Context context) {
+        requestService(context);
+    }
+
+    public static boolean requestService(Context context) {
         if (log.isDebugEnabled()) log.debug("startService in foreground");
         mContext = context.getApplicationContext();
         try {
-            context.startService(new Intent(context, AutoScrapeService.class));
+            return context.startService(new Intent(context, AutoScrapeService.class)) != null;
         } catch (Exception e) {
             log.warn("startService: Failed to start AutoScrapeService - timing or background restriction issue", e);
+            return false;
         }
     }
 

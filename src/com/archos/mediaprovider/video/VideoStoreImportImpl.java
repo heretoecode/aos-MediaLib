@@ -90,6 +90,7 @@ public class VideoStoreImportImpl {
     private final static boolean CHECK_NFO = true;
 
     private static volatile boolean mIsImportInterrupted = false;
+    static boolean previewImportInterrupted() { return mIsImportInterrupted; }
 
     public VideoStoreImportImpl(Context context) {
         mContext = context;
@@ -167,6 +168,7 @@ public class VideoStoreImportImpl {
             int countEnd = getLocalCount(mCr);
             log.info("full import +:" + copy + " ~:" + reconciliation.updated + " -:" + del
                     + " " + countStart + "=>" + countEnd);
+            PreviewLocalImportTrace.reconciled(copy, reconciliation.updated);
             ImportState.VIDEO.setDeleting(false);
             // then trigger scan of new data
             doScan(mCr, mContext, mBlackList);
@@ -174,6 +176,7 @@ public class VideoStoreImportImpl {
         } else {
             // External storage is not available, handle this situation
             log.error("doFullImport: external storage (volume: 'external_primary') is not available");
+            PreviewLocalImportTrace.problem();
         }
         ImportState.VIDEO.setDeleting(false);
         ImportState.VIDEO.setNumberOfFilesRemainingToDelete(0);
@@ -215,12 +218,14 @@ public class VideoStoreImportImpl {
             int countEnd = getLocalCount(mCr);
             log.info("part import +:" + copy + " ~:" + reconciliation.updated + " -:" + del
                     + " " + countStart + "=>" + countEnd);
+            PreviewLocalImportTrace.reconciled(copy, reconciliation.updated);
             ImportState.VIDEO.setDeleting(false);
             // then trigger scan of new data
             doScan(mCr, mContext, mBlackList);
         } else {
             // External storage is not available, handle this situation
             log.error("doIncrementalImport: external storage (volume: 'external_primary') is not available");
+            PreviewLocalImportTrace.problem();
         }
 
         ImportState.VIDEO.setDeleting(false);
@@ -409,6 +414,7 @@ public class VideoStoreImportImpl {
                     snapshot);
         } catch (RuntimeException e) {
             snapshot.complete = false;
+            PreviewLocalImportTrace.problem();
             log.error("loadStorageSnapshot: failed to read storage {}", location.path, e);
         }
     }
@@ -459,6 +465,7 @@ public class VideoStoreImportImpl {
             if (rowsRead < WINDOW_SIZE) return;
             if (pageLastId <= lastSeenId) {
                 snapshot.complete = false;
+                PreviewLocalImportTrace.problem();
                 log.error("loadImportedIdentityPages: non-advancing page for storage {} after id {}",
                         location.path, lastSeenId);
                 return;
@@ -509,6 +516,7 @@ public class VideoStoreImportImpl {
             if (rowsRead < WINDOW_SIZE) return;
             if (pageLastId <= lastSeenId) {
                 snapshot.complete = false;
+                PreviewLocalImportTrace.problem();
                 log.error("loadMediaStoreIdentityPages: non-advancing page for storage {} after id {}",
                         location.path, lastSeenId);
                 return;
@@ -568,6 +576,7 @@ public class VideoStoreImportImpl {
 
             Long conflictingId = snapshot.importedIdsByPath.get(destination.path);
             if (conflictingId != null && conflictingId.longValue() != destination.id) {
+                PreviewLocalImportTrace.problem();
                 log.error("reconcileStableIds: refusing path update for id {} from {} to {}; path belongs to id {}",
                         destination.id, source.path, destination.path, conflictingId);
                 continue;
@@ -597,6 +606,7 @@ public class VideoStoreImportImpl {
                 log.info("reconcileStableIds: updated id {} path {} -> {}", destination.id,
                         source.path, destination.path);
             } catch (RemoteException | OperationApplicationException | RuntimeException e) {
+                PreviewLocalImportTrace.problem();
                 log.error("reconcileStableIds: failed id {} path {} -> {}", destination.id,
                         source.path, destination.path, e);
             }
@@ -650,6 +660,7 @@ public class VideoStoreImportImpl {
                             repairDuplicate ? " (repaired duplicate)" : "");
                 } catch (RemoteException | OperationApplicationException | RuntimeException e) {
                     remappedDestinationIds.remove(destination.id);
+                    PreviewLocalImportTrace.problem();
                     log.error("reconcileChangedIds: failed id {} -> {} path {} -> {}",
                             source.id, destination.id, source.path, destination.path, e);
                 }
@@ -833,6 +844,7 @@ public class VideoStoreImportImpl {
                     new String[] { String.valueOf(id), String.valueOf(id), path }, null);
             return cursor != null && cursor.moveToFirst() && cursor.getCount() == 1;
         } catch (RuntimeException e) {
+            PreviewLocalImportTrace.problem();
             log.error("isDisposableDestination: failed for id {} path {}", id, path, e);
             return false;
         } finally {
@@ -921,7 +933,8 @@ public class VideoStoreImportImpl {
     private void handleScanCursor(Cursor c, ContentResolver cr, Context context, Blacklist blacklist) {
         // for some reasons doScan passes a a cursor with size > WINDOW_SIZE
         // thus only process WINDOW_SIZE entries
-        int remaining = c.getCount();
+        int remaining = c == null ? 0 : c.getCount();
+        if (c == null) PreviewLocalImportTrace.problem();
         if (c == null || remaining == 0) {
             if (c != null) c.close();
             if (log.isDebugEnabled()) log.debug("handleScanCursor: no media to scan");
@@ -941,6 +954,7 @@ public class VideoStoreImportImpl {
             int count = 0;
             while (c.moveToNext() && count < WINDOW_SIZE && !mIsImportInterrupted) {
                 count++;
+                PreviewLocalImportTrace.checked();
                 ImportState.VIDEO.setRemainingCount(remaining--);
                 if (log.isDebugEnabled()) log.debug("handleScanCursor: ImportState.VIDEO.setRemainingCount {} count {}", remaining, count);
                 String id;
@@ -953,6 +967,7 @@ public class VideoStoreImportImpl {
                         path = "file://" + path;
                     scraperID = c.getInt(2);
                 } catch (IllegalStateException ignored) {
+                    PreviewLocalImportTrace.problem();
                     log.error("handleScanCursor: IllegalStateException caught, content deleted while scanning?");
                     //we silently ignore empty lines - it means content has been deleted while scanning
                     continue;
@@ -967,17 +982,20 @@ public class VideoStoreImportImpl {
                 try {
                     cv = fromRetrieverService(job, timeString);
                 } catch (InterruptedException e) {
+                    PreviewLocalImportTrace.problem();
                     log.error("handleScanCursor: InterruptedException caught");
                     // won't happen but stopping as soon as we can would be desired
                     if (CRASH_ON_ERROR) throw new RuntimeException(e);
                     break;
                 } catch (MediaRetrieverServiceClient.ServiceManagementException e) {
+                    PreviewLocalImportTrace.problem();
                     if (mIsImportInterrupted) {
                         // Expected: MediaRetrieverService was stopped by lifecycle onStop while
                         // import was still running. interruptImport() was called; we break here.
                         log.warn("handleScanCursor: MediaRetrieverServiceClient.ServiceManagementException caught during teardown");
                     } else {
                         // Unexpected: retriever failure while import should be active.
+                        PreviewLocalImportTrace.problem();
                         log.error("handleScanCursor: MediaRetrieverServiceClient.ServiceManagementException caught", e);
                     }
                     if (CRASH_ON_ERROR) throw new RuntimeException(e);
@@ -1028,11 +1046,13 @@ public class VideoStoreImportImpl {
             }
         } catch (Exception e) {
             log.error("handleScanCursor: exception while moving to next cursor row!", e);
+            PreviewLocalImportTrace.problem();
             if (CRASH_ON_ERROR) throw new RuntimeException(e);
         } finally {
             try {
                 cr.applyBatch(VideoStore.AUTHORITY, operations);
             } catch (RemoteException | OperationApplicationException e1) {
+                PreviewLocalImportTrace.problem();
                 log.error("handleScanCursor: RemoteException or OperationApplicationException applying batch", e1);
                 if (CRASH_ON_ERROR) throw new RuntimeException(e1);
             }
@@ -1167,6 +1187,7 @@ public class VideoStoreImportImpl {
                 }
             } catch (SQLException | IllegalStateException e) {
                 log.error("SQLException or IllegalStateException",e);
+                PreviewLocalImportTrace.problem();
                 if (CRASH_ON_ERROR) throw new RuntimeException(e);
                 break;
             } finally {
@@ -1408,6 +1429,7 @@ public class VideoStoreImportImpl {
                     projection, where, whereArgs, BaseColumns._ID));
         } catch (IllegalArgumentException e) {
             log.error("copyData: exception while querying external_primary, missing READ_EXTERNAL_STORAGE?", e);
+            PreviewLocalImportTrace.problem();
             if (CRASH_ON_ERROR) throw new RuntimeException(e);
         }
         if (allFiles != null) {
@@ -1554,6 +1576,7 @@ public class VideoStoreImportImpl {
                     if (c == null || c.getCount() < WINDOW_SIZE) break;
                     offset += WINDOW_SIZE;
                 } catch (Exception e) {
+                    PreviewLocalImportTrace.problem();
                     log.error("getLocalCount: exception while moving to next cursor row!", e);
                     if (CRASH_ON_ERROR) throw new RuntimeException(e);
                     break;
@@ -1605,6 +1628,7 @@ public class VideoStoreImportImpl {
                     offset += WINDOW_SIZE;
                     c.close();
                 } catch (Exception e) {
+                    PreviewLocalImportTrace.problem();
                     log.error("getMaxId: exception while querying", e);
                     break;
                 } finally {
@@ -1703,6 +1727,7 @@ public class VideoStoreImportImpl {
                 int deleted = deleteIdsInOneTransaction(cr, VideoStoreInternal.FILES_IMPORT,
                         ids, selection, args);
                 if (deleted <= 0) {
+                    PreviewLocalImportTrace.problem();
                     log.error("purgeExpiredHiddenFiles: no progress deleting {} rows", ids.size());
                     break;
                 }
@@ -1787,6 +1812,7 @@ public class VideoStoreImportImpl {
             int deleted = deleteIdsInOneTransaction(cr, VideoStoreInternal.FILES_IMPORT,
                     ids, selection, args);
             if (deleted <= 0) {
+                PreviewLocalImportTrace.problem();
                 log.error("deleteMatchingInBatches: no progress for {}", selection);
                 return total;
             }
@@ -2032,6 +2058,7 @@ public class VideoStoreImportImpl {
                 }
             }
         } catch (Exception e) {
+            PreviewLocalImportTrace.problem();
             log.error("checkDatabaseForUnmountedVolumes: error querying database", e);
         } finally {
             if (c != null) c.close();
@@ -2127,6 +2154,7 @@ public class VideoStoreImportImpl {
 
             if (log.isDebugEnabled()) log.debug("{}: verified files - hidden {}, found existing but unindexed {}", logTag, hiddenCount, existingCount);
         } catch (Exception e) {
+            PreviewLocalImportTrace.problem();
             log.error("verifyAndHideDeletedFiles: error verifying files", e);
         } finally {
             if (c != null) c.close();
@@ -2238,6 +2266,7 @@ public class VideoStoreImportImpl {
                         break;
                     }
                 } catch (Exception e) {
+                    PreviewLocalImportTrace.problem();
                     log.error("getRemoteIdList: exception while moving to next cursor row!", e);
                     if (e instanceof IllegalArgumentException && projectionHasStorageId) {
                         log.warn("getRemoteIdList: storage_id column unavailable, falling back to legacy projection");
