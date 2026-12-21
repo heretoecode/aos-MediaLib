@@ -152,7 +152,8 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
             for (Uri uri : toUpdate) {
                 String protocol = uri.getScheme();
                 boolean webdav = "webdav".equalsIgnoreCase(protocol) || "webdavs".equalsIgnoreCase(protocol)
-                        || "dav".equalsIgnoreCase(protocol) || "davs".equalsIgnoreCase(protocol);
+                        || "dav".equalsIgnoreCase(protocol) || "davs".equalsIgnoreCase(protocol)
+                        || "http".equalsIgnoreCase(protocol) || "https".equalsIgnoreCase(protocol);
                 if (!NetworkState.isLocalNetworkConnectedOrVpnMobileEnabled(context) && !webdav) continue;
                 if (!webdav && !ACTION_FORCE_RESCAN_INDEXED_FOLDERS.equals(intent.getAction()) && shouldSkipScanForInactiveServer(context, uri)) {
                     if (log.isDebugEnabled()) log.debug("onReceive: skip scan for inactive server {}", uri);
@@ -201,17 +202,18 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
                             appContext.sendBroadcast(refreshIntent);
                         }, delayMs);
                         if (!scheduled) {
+                            NetworkScannerServiceVideo.previewScanEvent(appContext,scanUri,"failed",Long.toString(scanBatchId),eligible.size(),0,0,0);
                             // The looper is exiting and this scan will never run: release its slot
                             // so the batch can still reach zero, and route the completion through
                             // shared handling so that if this released slot owns the final
                             // completion (earlier scans already succeeded) post-scan scraping still
                             // starts instead of being silently dropped.
                             log.warn("onReceive: failed to schedule scan for {}, releasing its batch slot", scanUri);
-                            AutoScrapeService.handleNetworkScanCompletion(appContext,
-                                    AutoScrapeService.completeNetworkScan(scanBatchId, false, false));
+                            NetworkScannerServiceVideo.previewFinish(appContext,scanUri,Long.toString(scanBatchId),AutoScrapeService.completeNetworkScan(scanBatchId, false, false),0,0,0);
                             continue;
                         }
                         scanCount++;
+                        NetworkScannerServiceVideo.previewScanEvent(appContext,scanUri,"queued",Long.toString(scanBatchId),eligible.size(),0,0,0);
                         if (log.isDebugEnabled()) log.debug("onReceive: queued scan for {} with delay {}ms", uri, delayMs);
                     }
 

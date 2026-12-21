@@ -338,7 +338,9 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                 if (log.isDebugEnabled()) log.debug("skip scanning {}, already in queue", key);
                 com.archos.mediascraper.AutoScrapeService.NetworkScanCompletion completion =
                         com.archos.mediascraper.AutoScrapeService.completeNetworkScan(batchId, false, false);
-                com.archos.mediascraper.AutoScrapeService.handleNetworkScanCompletion(this, completion);
+                String batch=previewBatch(batchId);
+                previewScanEvent(this,data,"coalesced",batch,-1,0,0,0);
+                previewFinish(this,data,batch,completion,0,0,0);
             }
         } else if (ArchosMediaIntent.isVideoRemoveIntent(action)) {
             Uri data = intent.getData();
@@ -412,8 +414,9 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                     });
                 } else {
                     mScanRequests.remove(key);mFollowUpScans.remove(key);
-                    com.archos.mediascraper.AutoScrapeService.handleNetworkScanCompletion(this,
-                        com.archos.mediascraper.AutoScrapeService.completeNetworkScan(scanBatchId,false,false));
+                    String batch=previewBatch(scanBatchId);
+                    previewScanEvent(this,uri,"not_started",batch,-1,0,0,0);
+                    previewFinish(this,uri,batch,com.archos.mediascraper.AutoScrapeService.completeNetworkScan(scanBatchId,false,false),0,0,0);
                 }
                 break;
             case MESSAGE_DO_UNSCAN:
@@ -633,6 +636,34 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
     }
     private static int mFoundFiles = 0;
     private static final String IN_FOLDER_SELECT = MediaColumns.DATA + " LIKE ?||'%'";
+    private int previewAdded, previewUpdated;
+    private String previewBatchId;
+    static String previewBatch(long batchId){return batchId==com.archos.mediascraper.AutoScrapeService.STANDALONE_SCAN_BATCH_ID?java.util.UUID.randomUUID().toString():Long.toString(batchId);}
+    static void previewFinish(android.content.Context context,Uri root,String batch,com.archos.mediascraper.AutoScrapeService.NetworkScanCompletion completion,int checked,int added,int updated){
+        String outcome=com.archos.mediascraper.AutoScrapeService.handleNetworkScanCompletionWithResult(context,completion);
+        if(completion.completedBatch){
+            previewScanEvent(context,root,outcome,batch,-1,checked,added,updated);
+            previewScanEvent(context,root,completion.batchHadError||!completion.batchHadSuccess?"batch_failed":"batch_complete",batch,-1,checked,added,updated);
+        }
+    }
+    private void previewScanEvent(Uri root, String phase) {
+        previewScanEvent(this,root,phase,previewBatchId,-1,"started".equals(phase)?0:sFilesFoundCount,previewAdded,previewUpdated);
+    }
+    static void previewScanEvent(android.content.Context context,Uri root,String phase,String batch,int total,int checked,int added,int updated) {
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(root.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder id = new StringBuilder();
+            for (int i=0;i<12;i++) id.append(String.format(java.util.Locale.ROOT,"%02x",hash[i]));
+            Intent event = new Intent(context.getPackageName()+".SCAN_LIFECYCLE").setPackage(context.getPackageName());
+            event.putExtra("phase",phase).putExtra("source_id",id.toString()).putExtra("checked",checked)
+                .putExtra("added",added).putExtra("updated",updated).putExtra("sources_total",total)
+                .putExtra("batch_id",batch)
+                .putExtra("source_location",(root.getHost()==null?"":root.getHost())+(root.getPath()==null?"":root.getPath()));
+            context.sendBroadcast(event);
+        } catch (java.security.GeneralSecurityException | RuntimeException ignored) { /* telemetry cannot interrupt scanning */ }
+    }
+
     private static final String SELECT_ID = BaseColumns._ID + "=?";
     /** scans files into our db */
     void doScan(Uri what, long batchId) {
@@ -640,23 +671,29 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         long start = log.isDebugEnabled() ? System.currentTimeMillis() : 0;
         boolean scanResolved = false;
         boolean scanHadDbError = false;
+        previewAdded = 0; previewUpdated = 0;
+        previewBatchId = previewBatch(batchId);
+        previewScanEvent(what, "started");
         try {
-            ScanResult result = performScan(what);
-            scanResolved = result.resolved;
-            scanHadDbError = result.hadDbError;
+            synchronized (ProviderDiscoveryGate.LOCK) {
+                ScanResult result = performScan(what);
+                scanResolved = result.resolved;
+                scanHadDbError = result.hadDbError;
+            }
         } finally {
             // Always record this scan's completion, even if the scan body threw an unchecked
             // error, so the batch counter cannot be left permanently non-zero (which would
             // strand the batch and never start post-scan scraping). The error and success
             // state are aggregated across the whole batch under a single lock, so the decision
             // no longer depends on whichever thread happens to finish last.
+            previewScanEvent(what, scanResolved && !scanHadDbError ? "complete" : "failed");
             com.archos.mediascraper.AutoScrapeService.NetworkScanCompletion completion =
                     com.archos.mediascraper.AutoScrapeService.completeNetworkScan(batchId, scanHadDbError, scanResolved);
             if (log.isDebugEnabled()) {
                 log.debug("doScan: completed network scan, completedBatch={}, batchHadError={}, batchHadSuccess={}",
                         completion.completedBatch, completion.batchHadError, completion.batchHadSuccess);
             }
-            com.archos.mediascraper.AutoScrapeService.handleNetworkScanCompletion(this, completion);
+            previewFinish(this,what,previewBatchId,completion,sFilesFoundCount,previewAdded,previewUpdated);
         }
 
         if (log.isDebugEnabled()) {
@@ -684,6 +721,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
     private String mCurrentRootUri = null;
 
     ScanResult performScan(Uri what) {
+        if (ProviderDiscoveryGate.excludes(this, what)) return new ScanResult(false, false);
         mFoundFiles = 0;
         sFilesFoundCount = 0;
         sRemainingDeletes = 0;
@@ -786,6 +824,8 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                 int insertCount = bulkHandler.getInsertHandled();
                 int updateCount = bulkHandler.getUpdatesHandled();
                 int deleteCount = bulkHandler.getDeletesHandled();
+                previewAdded = insertCount; previewUpdated = updateCount;
+                previewScanEvent(what, traversalHadError ? "partial" : "reconciled");
                 if (log.isDebugEnabled()) log.debug("added:{} modified:{} deleted:{}", insertCount, updateCount, deleteCount);
 
                 int newSubs = handleSubtitles(cr);
@@ -999,6 +1039,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
 
         @Override
         public boolean onDirectory(MetaFile2 directory) {
+            if (mService != null && directory != null && ProviderDiscoveryGate.excludes(mService, directory.getUri())) return false;
             // hidden directories are not scanned
             if (ArchosMediaFile.isHiddenFile(directory)) {
                 if (log.isDebugEnabled()) log.debug("skipping {}, .hidden!", (directory != null ? directory.getName() : "null"));
@@ -1025,6 +1066,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
 
         @Override
         public void onFile(MetaFile2 file) {
+            if (mService != null && file != null && ProviderDiscoveryGate.excludes(mService, file.getUri())) return;
             mFoundFiles ++;
             int fileType = getFileType(file);
             if (!isValidType(fileType)) return;
@@ -1088,6 +1130,10 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         @Override
         public void onStop(MetaFile2 root) {
             if (log.isDebugEnabled()) log.debug("onStop");
+            // An ancestor scan must retain provider-owned descendants even when omitted by traversal.
+            if (mService != null) for (PrescanItem item : mPrescanItemsMap.values()) {
+                if (ProviderDiscoveryGate.excludes(mService, Uri.parse(item._data))) item.needsDelete = false;
+            }
             // Count total files that need deletion
             int totalNeedsDelete = 0;
             for (PrescanItem item : mPrescanItemsMap.values()) {

@@ -205,14 +205,19 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
     }
 
     public static void startServiceAfterNetworkScan(Context context) {
+        requestServiceAfterNetworkScan(context);
+    }
+
+    private static boolean requestServiceAfterNetworkScan(Context context) {
         if (log.isDebugEnabled()) log.debug("startServiceAfterNetworkScan - forced start after network scan");
         mContext = context.getApplicationContext();
         Intent intent = new Intent(context, AutoScrapeService.class);
         intent.putExtra("FORCE_AFTER_NETWORK_SCAN", true);
         try {
-            context.startService(intent);
+            return context.startService(intent)!=null;
         } catch (Exception e) {
             log.warn("startServiceAfterNetworkScan: Failed to start AutoScrapeService - timing or background restriction issue", e);
+            return false;
         }
     }
 
@@ -352,13 +357,19 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
      * successful index it starts the auto-scrape service.
      */
     public static void handleNetworkScanCompletion(Context context, NetworkScanCompletion completion) {
-        if (!completion.completedBatch) return;
+        handleNetworkScanCompletionWithResult(context,completion);
+    }
+
+    /** Reports the actual service enqueue outcome, not just eligibility to enqueue. */
+    public static String handleNetworkScanCompletionWithResult(Context context, NetworkScanCompletion completion) {
+        if (!completion.completedBatch) return "batch_pending";
         if (completion.batchHadError) {
             log.warn("handleNetworkScanCompletion: skipping AutoScrapeService, a database error occurred during this scan batch");
         } else if (completion.batchHadSuccess && isEnable(context)) {
             if (log.isDebugEnabled()) log.debug("handleNetworkScanCompletion: batch completed successfully, starting AutoScrapeService");
-            startServiceAfterNetworkScan(context);
+            return requestServiceAfterNetworkScan(context)?"metadata_queued":"metadata_failed";
         }
+        return "metadata_skipped";
     }
 
     public void cleanup() {
