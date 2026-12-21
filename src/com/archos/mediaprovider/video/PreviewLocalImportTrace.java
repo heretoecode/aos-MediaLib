@@ -17,6 +17,7 @@ public final class PreviewLocalImportTrace
     private final String batch = UUID.randomUUID().toString(), mode;
     private final long started = SystemClock.elapsedRealtime();
     private long checked, added, updated, lastProgress;
+    private int removed = -1;
     private boolean partial, countsKnown;
     private String sourceLocation = "";
     private PreviewLocalImportTrace(Context context, boolean full)
@@ -106,9 +107,14 @@ public final class PreviewLocalImportTrace
     }
     public static void reconciled(int added, int updated)
     {
+        reconciled(added, updated, -1);
+    }
+    public static void reconciled(int added, int updated, int removed)
+    {
         PreviewLocalImportTrace t = CURRENT.get();
         if (t != null)
         {
+            t.removed = removed;
             t.added = Math.max(0, added);
             t.updated = Math.max(0, updated);
             t.countsKnown = added >= 0 && updated >= 0;
@@ -165,8 +171,9 @@ public final class PreviewLocalImportTrace
                                        .putExtra("checked", checked)
                                        .putExtra("total", "complete".equals(phase) ? checked : -1L)
                                        .putExtra("source_location", sourceLocation)
-                                       .putExtra("added", added)
-                                       .putExtra("updated", updated)
+                                       .putExtra("added", countsKnown ? added : -1L)
+                                       .putExtra("removed", removed)
+                                       .putExtra("updated", countsKnown ? updated : -1L)
                                        .putExtra("counts_known", countsKnown)
                                        .putExtra("source_kind", "local")
                                        .putExtra("elapsed_ms", Math.max(0, SystemClock.elapsedRealtime() - started))));

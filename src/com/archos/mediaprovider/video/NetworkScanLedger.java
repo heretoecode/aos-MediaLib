@@ -219,6 +219,12 @@ final class NetworkScanLedger
 
     static synchronized void finish(Member member, boolean failed, boolean success, int checked, int added, int updated)
     {
+        finish(member, failed, success, checked, added, updated, -1);
+    }
+
+    static synchronized void finish(Member member, boolean failed, boolean success, int checked, int added, int updated,
+                                    int removed)
+    {
         if (!pending(member))
             return;
         member.terminal = true;
@@ -241,7 +247,7 @@ final class NetworkScanLedger
         AutoScrapeService.NetworkScanCompletion completion =
             AutoScrapeService.completeNetworkScan(member.batch, failed, success);
         NetworkScannerServiceVideo.previewScanEvent(member.context, member.uri, phase, Long.toString(member.batch), -1,
-                                                    checked, added, updated);
+                                                    checked, added, updated, removed);
         try
         {
             NetworkScannerServiceVideo.previewFinish(member.context, member.uri, Long.toString(member.batch),

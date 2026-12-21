@@ -188,7 +188,7 @@ public class VideoStoreImportImpl
             int countEnd = getLocalCount(mCr);
             log.info("full import +:" + copy + " ~:" + reconciliation.updated + " -:" + del + " " + countStart + "=>" +
                      countEnd);
-            PreviewLocalImportTrace.reconciled(copy, reconciliation.updated);
+            PreviewLocalImportTrace.reconciled(copy, reconciliation.updated, reconciliation.removed);
             ImportState.VIDEO.setDeleting(false);
             // then trigger scan of new data
             doScan(mCr, mContext, mBlackList);
@@ -247,7 +247,7 @@ public class VideoStoreImportImpl
             int countEnd = getLocalCount(mCr);
             log.info("part import +:" + copy + " ~:" + reconciliation.updated + " -:" + del + " " + countStart + "=>" +
                      countEnd);
-            PreviewLocalImportTrace.reconciled(copy, reconciliation.updated);
+            PreviewLocalImportTrace.reconciled(copy, reconciliation.updated, reconciliation.removed);
             ImportState.VIDEO.setDeleting(false);
             // then trigger scan of new data
             doScan(mCr, mContext, mBlackList);

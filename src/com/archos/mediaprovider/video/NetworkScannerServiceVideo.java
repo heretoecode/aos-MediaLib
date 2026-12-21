@@ -913,6 +913,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
     private static final String IN_FOLDER_SELECT =
         "(" + MediaColumns.DATA + " LIKE ?||'%' OR " + MediaColumns.DATA + " LIKE ?||'%')";
     private int previewAdded, previewUpdated;
+    private int previewRemoved = -1;
     private Uri previewRoot;
     private long previewLastProgress;
     private String previewBatchId;
@@ -944,10 +945,15 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
     private void previewScanEvent(Uri root, String phase)
     {
         previewScanEvent(this, root, phase, previewBatchId, -1, "started".equals(phase) ? 0 : sFilesFoundCount,
-                         previewAdded, previewUpdated);
+                         previewAdded, previewUpdated, previewRemoved);
     }
     static void previewScanEvent(android.content.Context context, Uri root, String phase, String batch, int total,
                                  int checked, int added, int updated)
+    {
+        previewScanEvent(context, root, phase, batch, total, checked, added, updated, -1);
+    }
+    static void previewScanEvent(android.content.Context context, Uri root, String phase, String batch, int total,
+                                 int checked, int added, int updated, int removed)
     {
         try
         {
@@ -964,6 +970,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                 .putExtra("total", "complete".equals(phase) ? checked : -1)
                 .putExtra("added", added)
                 .putExtra("updated", updated)
+                .putExtra("removed", removed)
                 .putExtra("sources_total", total)
                 .putExtra("batch_id", batch)
                 .putExtra("source_location", (root.getHost() == null ? "" : root.getHost()) +
@@ -1038,7 +1045,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                 if (member != null)
                 {
                     NetworkScanLedger.finish(member, scanHadDbError || !scanResolved, scanResolved, sFilesFoundCount,
-                                             previewAdded, previewUpdated);
+                                             previewAdded, previewUpdated, previewRemoved);
                 }
                 else
                 {
@@ -1107,6 +1114,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         }
         mFoundFiles = 0;
         sFilesFoundCount = 0;
+        previewRemoved = -1;
         previewRoot = what;
         previewLastProgress = 0;
         sRemainingDeletes = 0;
@@ -1244,6 +1252,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                 int insertCount = bulkHandler.getInsertHandled();
                 int updateCount = bulkHandler.getUpdatesHandled();
                 int deleteCount = bulkHandler.getDeletesHandled();
+                previewRemoved = deleteCount;
                 previewAdded = insertCount;
                 previewUpdated = updateCount;
                 previewScanEvent(what, traversalHadError ? "partial" : "reconciled");
