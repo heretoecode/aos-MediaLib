@@ -239,7 +239,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
             }
         };
         // associate content observer that reports in background thread
-        mContentObserver = new ContentChangeObserver(mHandler);
+        mContentObserver = new ContentChangeObserver(mHandler, getApplicationContext());
 
         // handles changes to mounted / unmounted volumes, needs to exist before foreground state
         // handler because it's used in there
@@ -1149,11 +1149,50 @@ public class VideoStoreImportService extends Service implements Handler.Callback
     private static class ContentChangeObserver extends ContentObserver
     {
         private final Handler mHandler;
-        public ContentChangeObserver(Handler handler)
+        private final Context mContext;
+        /** P96 (0.158.20): local changes wait for 30 s of quiet, then one scan. */
+        static final long QUIET_MS = 30000;
+        public ContentChangeObserver(Handler handler, Context context)
         {
             super(handler);
             mHandler = handler;
+            mContext = context;
         }
+
+        /** P96: Supernova's own files (backups, reports, saved subtitles) and files that aren't videos start nothing. */
+        @Override public void onChange(boolean selfChange, Uri uri)
+        {
+            if (uri != null && mContext != null && ignored(mContext, uri))
+                return;
+            onChange(selfChange);
+        }
+
+        static boolean ignored(Context context, Uri uri)
+        {
+            try (Cursor row = context.getContentResolver().query(
+                     uri, new String[] {MediaStore.MediaColumns.DATA, MediaStore.MediaColumns.MIME_TYPE}, null, null,
+                     null))
+            {
+                if (row == null || !row.moveToFirst())
+                    return false;
+                return ignored(row.getString(0), row.getString(1));
+            }
+            catch (RuntimeException unreadable)
+            {
+                return false;
+            }
+        }
+
+        /** Pure: a file the scan never needs to see. */
+        static boolean ignored(String path, String mime)
+        {
+            if (path != null && path.contains("/Download/Supernova/"))
+                return true;
+            if (path != null && path.matches("(?i).*\\.(srt|ass|ssa|sub|idx|vtt|zip|txt|json|log|jpg|jpeg|png|nfo)$"))
+                return true;
+            return mime != null && !mime.isEmpty() && !mime.startsWith("video/");
+        }
+
         @Override public void onChange(boolean selfChange)
         {
             if (log.isDebugEnabled())
@@ -1173,7 +1212,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
                 removeAllMessages(mHandler);
                 Message msg = mHandler.obtainMessage(MESSAGE_IMPORT_INCR, DONT_KILL_SELF, 0);
                 msg.getData().putString("preview_trigger", "content_change");
-                mHandler.sendMessageDelayed(msg, 1000);
+                mHandler.sendMessageDelayed(msg, QUIET_MS);
             }
             else
             {

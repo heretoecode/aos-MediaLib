@@ -85,6 +85,8 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
     public static final String AUTO_RESCAN_PERIOD = "auto_rescan_period";
     public static final String AUTO_RESCAN_LAST_SCAN = "auto_rescan_last_scan";
     public static final String AUTO_RESCAN_ERROR = "auto_rescan_error";
+    /** P96: a forced rescan the app asked for by itself (start, return, timer), held back by ScanRest. */
+    public static final String EXTRA_AUTOMATIC = "supernova_automatic";
     public static final int AUTO_RESCAN_ERROR_UNABLE_TO_REACH_HOST = -1;
     public static final int AUTO_RESCAN_ERROR_NO_WIFI = -2;
 
@@ -136,7 +138,12 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
         }
         try
         {
-            doRescan(context, intent);
+            // P96 (0.158.20): one scanner: the app and the scanner process never both start a scan.
+            if (!ScanRest.alone(context, () -> doRescan(context, intent)))
+            {
+                if (log.isDebugEnabled())
+                    log.debug("handleRescan: another process is starting a scan, skipping");
+            }
         }
         finally
         {
@@ -167,6 +174,16 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
                           String.valueOf(com.archos.mediaprovider.video.NetworkScannerReceiver.isScannerWorking()));
             return;
         }
+        // P96 (0.158.20): an automatic scan rests six hours after the last scan started, and never runs while a
+        // video plays; Scan library and Scan one source always scan.
+        boolean automatic = !ACTION_FORCE_RESCAN_INDEXED_FOLDERS.equals(intent.getAction())
+            || intent.getBooleanExtra(EXTRA_AUTOMATIC, false);
+        if (automatic && ScanRest.holdsAutomatic(context))
+        {
+            if (log.isDebugEnabled())
+                log.debug("doRescan: resting (scanned lately, or a video is playing)");
+            return;
+        }
         // Scans only run while the app is open (VideoStoreImportReceiver refuses them otherwise). Registering sources
         // here and having each refused was recorded as a failed scan every time the background timer fired.
         if (!ProcessLifecycleOwner.get().getLifecycle().getCurrentState().isAtLeast(
@@ -176,6 +193,7 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
                 log.debug("onReceive: app is not open, leaving the rescan for the next launch");
             return;
         }
+        ScanRest.started(context);
         if (log.isDebugEnabled())
             log.debug("onReceive: received rescan intent");
         // Use getRescanUris() which opens a local DatabaseHelper, copies results, and closes:
@@ -395,10 +413,17 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
 
     public static void forceRescan(Context context)
     {
+        forceRescan(context, false);
+    }
+
+    /** P96: {@code automatic} for a scan nobody pressed for; it rests as ScanRest says. */
+    public static void forceRescan(Context context, boolean automatic)
+    {
         if (!SupernovaLibraryPolicy.configured(context))
             return;
         Intent intent = new Intent(context, NetworkAutoRefresh.class);
         intent.setAction(ACTION_FORCE_RESCAN_INDEXED_FOLDERS);
+        intent.putExtra(EXTRA_AUTOMATIC, automatic);
         intent.putExtra(REQUEST_GENERATION, NetworkScanLedger.generation());
         intent.setPackage(ArchosUtils.getGlobalContext().getPackageName());
         context.sendBroadcast(intent);
@@ -463,7 +488,7 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
         NetworkScannerUtil.scheduleJob(mApplication);
         if (autoRescanAtStart(mApplication))
         {
-            forceRescan(mApplication);
+            forceRescan(mApplication, true);
         }
         else if (due && SupernovaLibraryPolicy.configured(mApplication))
         {
