@@ -12,7 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-
 package com.archos.mediascraper;
 
 import static com.archos.filecorelibrary.FileUtils.relocateNfoAppPublicDir;
@@ -50,27 +49,91 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
-public class NfoWriter {
+public class NfoWriter
+{
+
+    private static final Object WRITE_LOCK = new Object();
+    private static final class CheckedExport
+    {
+        final NfoExportCancellation cancellation;
+        boolean failed;
+        CheckedExport(NfoExportCancellation cancellation)
+        {
+            this.cancellation = cancellation;
+        }
+    }
+    private static final ThreadLocal<CheckedExport> CHECKED = new ThreadLocal<>();
+
+    static NfoExportProgress.Outcome exportChecked(Uri video, BaseTags tags, ExportContext context,
+                                                   NfoExportCancellation cancellation)
+    {
+        synchronized (WRITE_LOCK)
+        {
+            CheckedExport state = new CheckedExport(cancellation);
+            CHECKED.set(state);
+            try
+            {
+                cancellation.check();
+                if (tags instanceof MovieTags movie)
+                    exportInternal(video, movie);
+                else if (tags instanceof EpisodeTags episode)
+                {
+                    exportInternal(video, episode);
+                    cancellation.check();
+                    exportInternal(video, episode.getShowTags(), context);
+                }
+                else
+                    return NfoExportProgress.Outcome.FAILED;
+                return state.failed ? (cancellation.cancelled() ? NfoExportProgress.Outcome.CANCELLED
+                                                                : NfoExportProgress.Outcome.FAILED)
+                                    : NfoExportProgress.Outcome.WRITTEN;
+            }
+            catch (Exception failure)
+            {
+                return cancellation.cancelled() ? NfoExportProgress.Outcome.CANCELLED
+                                                : NfoExportProgress.Outcome.FAILED;
+            }
+            finally
+            {
+                CHECKED.remove();
+            }
+        }
+    }
+
+    private static java.io.OutputStream output(FileEditor editor) throws Exception
+    {
+        CheckedExport state = CHECKED.get();
+        if (state != null)
+            state.cancellation.check();
+        java.io.OutputStream stream = editor.getOutputStream();
+        return state == null ? stream : state.cancellation.own(stream);
+    }
 
     private static final Logger log = LoggerFactory.getLogger(NfoWriter.class);
 
-    public static class ExportContext {
+    public static class ExportContext
+    {
         private final LruCache<String, String> exportedFiles = new LruCache<String, String>(64);
-        public void put(String key) {
+        public void put(String key)
+        {
             exportedFiles.put(key, "");
         }
-        public boolean contains(String key) {
+        public boolean contains(String key)
+        {
             return exportedFiles.get(key) != null;
         }
     }
 
-    private NfoWriter() {
+    private NfoWriter()
+    {
         // all static
     }
 
     private static void textTag(XmlSerializer serializer, String tag, String text)
-            throws IllegalArgumentException, IllegalStateException, IOException {
-        if (text != null && !text.isEmpty()) {
+        throws IllegalArgumentException, IllegalStateException, IOException
+    {
+        if (text != null && !text.isEmpty())
+        {
             serializer.startTag("", tag);
             serializer.text(text);
             serializer.endTag("", tag);
@@ -78,25 +141,29 @@ public class NfoWriter {
     }
 
     private static void textTag(XmlSerializer serializer, String tag, float value)
-            throws IllegalArgumentException, IllegalStateException, IOException {
+        throws IllegalArgumentException, IllegalStateException, IOException
+    {
         if (value != 0f)
             textTag(serializer, tag, String.valueOf(value));
     }
 
     private static void textTag(XmlSerializer serializer, String tag, int value)
-            throws IllegalArgumentException, IllegalStateException, IOException {
+        throws IllegalArgumentException, IllegalStateException, IOException
+    {
         if (value != 0)
             textTag(serializer, tag, String.valueOf(value));
     }
 
     private static void textTag(XmlSerializer serializer, String tag, long value)
-            throws IllegalArgumentException, IllegalStateException, IOException {
+        throws IllegalArgumentException, IllegalStateException, IOException
+    {
         if (value != 0L)
             textTag(serializer, tag, String.valueOf(value));
     }
 
     private static XmlSerializer initAndStartDocument(Writer output)
-            throws IllegalArgumentException, IllegalStateException, IOException {
+        throws IllegalArgumentException, IllegalStateException, IOException
+    {
         XmlSerializer serializer = Xml.newSerializer();
         serializer.setFeature("http://xmlpull.org/v1/doc/features.html#indent-output", true);
         serializer.setOutput(output);
@@ -105,14 +172,14 @@ public class NfoWriter {
     }
 
     private static void endDocument(XmlSerializer serializer)
-            throws IllegalArgumentException, IllegalStateException, IOException {
+        throws IllegalArgumentException, IllegalStateException, IOException
+    {
         serializer.endDocument();
     }
 
-    public static void writeXmlInner(XmlSerializer serializer, MovieTags tag) throws
-            IllegalArgumentException,
-            IllegalStateException,
-            IOException {
+    public static void writeXmlInner(XmlSerializer serializer, MovieTags tag)
+        throws IllegalArgumentException, IllegalStateException, IOException
+    {
 
         serializer.startTag("", "movie");
         {
@@ -134,12 +201,15 @@ public class NfoWriter {
             textTag(serializer, "tmdbid", tag.getOnlineId());
             for (String studio : tag.getStudios())
                 textTag(serializer, "studio", studio);
-            for (ScraperTrailer trailer : tag.getTrailers() == null ? java.util.Collections.<ScraperTrailer>emptyList() : tag.getTrailers()) {
+            for (ScraperTrailer trailer :
+                 tag.getTrailers() == null ? java.util.Collections.<ScraperTrailer>emptyList() : tag.getTrailers())
+            {
                 textTag(serializer, "trailer", trailer.getNfoValue());
             }
             for (String genre : tag.getGenres())
                 textTag(serializer, "genre", genre);
-            for (Entry<String, String> entry : tag.getActors().entrySet()) {
+            for (Entry<String, String> entry : tag.getActors().entrySet())
+            {
                 serializer.startTag("", "actor");
                 {
                     textTag(serializer, "name", entry.getKey());
@@ -150,7 +220,8 @@ public class NfoWriter {
             // only emit the collection block when the movie actually belongs to a set,
             // otherwise we write a hollow <set/> element on every movie
             String collectionName = tag.getCollectionName();
-            if (tag.getCollectionId() > 0 || (collectionName != null && !collectionName.isEmpty())) {
+            if (tag.getCollectionId() > 0 || (collectionName != null && !collectionName.isEmpty()))
+            {
                 serializer.startTag("", "set");
                 {
                     textTag(serializer, "id", tag.getCollectionId());
@@ -164,9 +235,12 @@ public class NfoWriter {
                 serializer.endTag("", "set");
             }
             List<ScraperImage> posters = tag.getPosters();
-            if (posters != null) {
-                for (ScraperImage image : posters) {
-                    if (!image.isHttpImage()) continue;
+            if (posters != null)
+            {
+                for (ScraperImage image : posters)
+                {
+                    if (!image.isHttpImage())
+                        continue;
                     serializer.startTag("", "thumb");
                     serializer.attribute("", "preview", image.getThumbUrl());
                     serializer.text(image.getLargeUrl());
@@ -174,10 +248,13 @@ public class NfoWriter {
                 }
             }
             List<ScraperImage> backdrops = tag.getBackdrops();
-            if (backdrops != null && !backdrops.isEmpty()) {
+            if (backdrops != null && !backdrops.isEmpty())
+            {
                 serializer.startTag("", "fanart");
-                for (ScraperImage image : backdrops) {
-                    if (!image.isHttpImage()) continue;
+                for (ScraperImage image : backdrops)
+                {
+                    if (!image.isHttpImage())
+                        continue;
                     serializer.startTag("", "thumb");
                     serializer.attribute("", "preview", image.getThumbUrl());
                     serializer.text(image.getLargeUrl());
@@ -187,20 +264,18 @@ public class NfoWriter {
             }
         }
         serializer.endTag("", "movie");
-
     }
 
-    private static final SimpleDateFormat SHOW_DATE_FORMAT = new SimpleDateFormat("yyyy-MM-dd",
-            Locale.ROOT);
+    private static final SimpleDateFormat SHOW_DATE_FORMAT = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
 
-    private static String formatShowDate(Date date) {
+    private static String formatShowDate(Date date)
+    {
         return date != null && date.getTime() > 0 ? SHOW_DATE_FORMAT.format(date) : null;
     }
 
-    public static void writeXmlInner(XmlSerializer serializer, EpisodeTags tag) throws
-            IllegalArgumentException,
-            IllegalStateException,
-            IOException {
+    public static void writeXmlInner(XmlSerializer serializer, EpisodeTags tag)
+        throws IllegalArgumentException, IllegalStateException, IOException
+    {
 
         serializer.startTag("", "episodedetails");
         {
@@ -222,7 +297,8 @@ public class NfoWriter {
                 textTag(serializer, "director", director);
             for (String writer : tag.getWriters())
                 textTag(serializer, "writer", writer);
-            for (Entry<String, String> entry : tag.getActors().entrySet()) {
+            for (Entry<String, String> entry : tag.getActors().entrySet())
+            {
                 serializer.startTag("", "actor");
                 {
                     textTag(serializer, "name", entry.getKey());
@@ -232,13 +308,11 @@ public class NfoWriter {
             }
         }
         serializer.endTag("", "episodedetails");
-
     }
 
-    public static void writeXmlInner(XmlSerializer serializer, ShowTags tag) throws
-            IllegalArgumentException,
-            IllegalStateException,
-            IOException {
+    public static void writeXmlInner(XmlSerializer serializer, ShowTags tag)
+        throws IllegalArgumentException, IllegalStateException, IOException
+    {
 
         serializer.startTag("", "tvshow");
         {
@@ -258,7 +332,8 @@ public class NfoWriter {
                 textTag(serializer, "writer", writer);
             for (String genre : tag.getGenres())
                 textTag(serializer, "genre", genre);
-            for (Entry<String, String> entry : tag.getActors().entrySet()) {
+            for (Entry<String, String> entry : tag.getActors().entrySet())
+            {
                 serializer.startTag("", "actor");
                 {
                     textTag(serializer, "name", entry.getKey());
@@ -268,13 +343,17 @@ public class NfoWriter {
             }
             // Note: we expect to get all posters here
             List<ScraperImage> posters = tag.getPosters();
-            if (posters != null) {
-                for (ScraperImage image : posters) {
-                    if (!image.isHttpImage()) continue;
+            if (posters != null)
+            {
+                for (ScraperImage image : posters)
+                {
+                    if (!image.isHttpImage())
+                        continue;
                     serializer.startTag("", "thumb");
                     serializer.attribute("", "preview", image.getThumbUrl());
                     int season = image.getSeason();
-                    if (season >= 0) {
+                    if (season >= 0)
+                    {
                         serializer.attribute("", "type", "season");
                         serializer.attribute("", "season", String.valueOf(season));
                     }
@@ -283,10 +362,13 @@ public class NfoWriter {
                 }
             }
             List<ScraperImage> backdrops = tag.getBackdrops();
-            if (backdrops != null && !backdrops.isEmpty()) {
+            if (backdrops != null && !backdrops.isEmpty())
+            {
                 serializer.startTag("", "fanart");
-                for (ScraperImage image : backdrops) {
-                    if (!image.isHttpImage()) continue;
+                for (ScraperImage image : backdrops)
+                {
+                    if (!image.isHttpImage())
+                        continue;
                     serializer.startTag("", "thumb");
                     serializer.attribute("", "preview", image.getThumbUrl());
                     serializer.text(image.getLargeUrl());
@@ -296,130 +378,178 @@ public class NfoWriter {
             }
         }
         serializer.endTag("", "tvshow");
-
     }
 
-    private static void exportInternal(Uri video, MovieTags tag) throws IOException {
+    private static void exportInternal(Uri video, MovieTags tag) throws IOException
+    {
 
         String videoName = FileUtils.getFileNameWithoutExtension(video);
         Uri parent = FileUtils.getParentUrl(video);
-        Uri exportTarget =  relocateNfoAppPublicDirForNfoJpgFiles(FileUtils.buildChildUri(parent, videoName + NfoParser.CUSTOM_NFO_EXTENSION));
-        if (log.isDebugEnabled()) log.debug("exportInternal: {} -> {}", video, exportTarget);
-        try {
+        Uri exportTarget = relocateNfoAppPublicDirForNfoJpgFiles(
+            FileUtils.buildChildUri(parent, videoName + NfoParser.CUSTOM_NFO_EXTENSION));
+        if (log.isDebugEnabled())
+            log.debug("exportInternal: {} -> {}", video, exportTarget);
+        boolean nfoWritten = false;
+        try
+        {
             FileEditor editor = FileEditorFactoryWithUpnp.getFileEditorForUrl(exportTarget, null);
-            BufferedWriter  writer = new BufferedWriter(new OutputStreamWriter(
-                    editor.getOutputStream(), StringUtils.CHARSET_UTF8));
+            BufferedWriter writer =
+                new BufferedWriter(new OutputStreamWriter(output(editor), StringUtils.CHARSET_UTF8));
 
-            try {
+            try
+            {
 
                 XmlSerializer serializer = initAndStartDocument(writer);
                 writeXmlInner(serializer, tag);
                 endDocument(serializer);
                 writer.close();
                 writer = null;
+                nfoWritten = true;
                 exportImage(tag.getDefaultPoster(), parent, videoName + NfoParser.POSTER_EXTENSION);
                 exportImage(tag.getDefaultBackdrop(), parent, videoName + NfoParser.BACKDROP_EXTENSION);
-            } finally {
-                if (writer != null) {
+            }
+            finally
+            {
+                if (writer != null)
+                {
                     // writer is only != null if writing nfo has thrown an exception
                     // -> get rid of potentially semi-complete nfo files.
-                    editor.delete();
                     IOUtils.closeSilently(writer);
+                    editor.delete();
                 }
             }
-        } catch (Exception e) {
+        }
+        catch (Exception e)
+        {
+            CheckedExport state = CHECKED.get();
+            if (state != null && !nfoWritten)
+                state.failed = true;
             log.error("exportInternal: caught exception for uri {}", exportTarget, e);
         }
     }
 
-    private static void exportInternal(Uri video, EpisodeTags tag) throws IOException {
+    private static void exportInternal(Uri video, EpisodeTags tag) throws IOException
+    {
         String videoName = FileUtils.getFileNameWithoutExtension(video);
         Uri parent = FileUtils.getParentUrl(video);
         // relocate uri for local files to writeable location to comply with API30
-        Uri exportTarget =  relocateNfoAppPublicDirForNfoJpgFiles(FileUtils.buildChildUri(parent, videoName + NfoParser.CUSTOM_NFO_EXTENSION));
-        if (log.isDebugEnabled()) log.debug("exportInternal: {} -> {}", video, exportTarget);
-        try {
-            FileEditor editor = FileEditorFactoryWithUpnp.getFileEditorForUrl(exportTarget,null);
-            if (log.isTraceEnabled()) log.trace("exportInternal: {}", video);
-            BufferedWriter  writer = new BufferedWriter(new OutputStreamWriter(
-                    editor.getOutputStream(), StringUtils.CHARSET_UTF8));
+        Uri exportTarget = relocateNfoAppPublicDirForNfoJpgFiles(
+            FileUtils.buildChildUri(parent, videoName + NfoParser.CUSTOM_NFO_EXTENSION));
+        if (log.isDebugEnabled())
+            log.debug("exportInternal: {} -> {}", video, exportTarget);
+        boolean nfoWritten = false;
+        try
+        {
+            FileEditor editor = FileEditorFactoryWithUpnp.getFileEditorForUrl(exportTarget, null);
+            if (log.isTraceEnabled())
+                log.trace("exportInternal: {}", video);
+            BufferedWriter writer =
+                new BufferedWriter(new OutputStreamWriter(output(editor), StringUtils.CHARSET_UTF8));
 
-            try {
+            try
+            {
 
                 XmlSerializer serializer = initAndStartDocument(writer);
                 writeXmlInner(serializer, tag);
                 endDocument(serializer);
                 writer.close();
                 writer = null;
+                nfoWritten = true;
                 String image = NfoParser.getCustomSeasonPosterName(tag.getShowTitle(), tag.getSeason());
                 exportImage(tag.getDefaultPoster(), parent, image);
-            } finally {
-                if (writer != null) {
+            }
+            finally
+            {
+                if (writer != null)
+                {
                     // writer is only != null if writing nfo has thrown an exception
                     // -> get rid of potentially semi-complete nfo files.
-                    editor.delete();
                     IOUtils.closeSilently(writer);
+                    editor.delete();
                 }
             }
-        } catch (Exception e) {
+        }
+        catch (Exception e)
+        {
+            CheckedExport state = CHECKED.get();
+            if (state != null && !nfoWritten)
+                state.failed = true;
             log.error("exportInternal: caught exception for uri {}", exportTarget, e);
         }
-
     }
 
-    static void exportInternal(Uri video, ShowTags tag, ExportContext exportContext) throws IOException {
+    static void exportInternal(Uri video, ShowTags tag, ExportContext exportContext) throws IOException
+    {
         String videoName = FileUtils.getFileNameWithoutExtension(video);
         Uri parent = FileUtils.getParentUrl(video);
         String showTitle = StringUtils.fileSystemEncode(tag.getTitle());
         // relocate uri for local files to writeable location to comply with API30
-        Uri exportTarget =  relocateNfoAppPublicDirForNfoJpgFiles(FileUtils.buildChildUri(parent, showTitle + NfoParser.CUSTOM_SHOW_NFO_EXTENSION));
+        Uri exportTarget = relocateNfoAppPublicDirForNfoJpgFiles(
+            FileUtils.buildChildUri(parent, showTitle + NfoParser.CUSTOM_SHOW_NFO_EXTENSION));
         // a single show NFO is shared by every episode; skip if already exported in this context
         String exportKey = exportTarget.toString();
-        if (exportContext != null && exportContext.contains(exportKey)) {
-            if (log.isTraceEnabled()) log.trace("exportInternal: show nfo already exported {}", exportKey);
+        if (exportContext != null && exportContext.contains(exportKey))
+        {
+            if (log.isTraceEnabled())
+                log.trace("exportInternal: show nfo already exported {}", exportKey);
             return;
         }
-        if (log.isDebugEnabled()) log.debug("exportInternal: {} -> {}", video, exportTarget);
-        try {
+        if (log.isDebugEnabled())
+            log.debug("exportInternal: {} -> {}", video, exportTarget);
+        boolean nfoWritten = false;
+        try
+        {
             FileEditor editor = FileEditorFactoryWithUpnp.getFileEditorForUrl(exportTarget, null);
-            BufferedWriter  writer = new BufferedWriter(new OutputStreamWriter(
-                    editor.getOutputStream(), StringUtils.CHARSET_UTF8));
+            BufferedWriter writer =
+                new BufferedWriter(new OutputStreamWriter(output(editor), StringUtils.CHARSET_UTF8));
 
-            try {
+            try
+            {
 
                 XmlSerializer serializer = initAndStartDocument(writer);
                 writeXmlInner(serializer, tag);
                 endDocument(serializer);
                 writer.close();
                 writer = null;
-                exportImage(tag.getDefaultPoster(), parent,  showTitle + NfoParser.POSTER_EXTENSION);
+                nfoWritten = true;
+                exportImage(tag.getDefaultPoster(), parent, showTitle + NfoParser.POSTER_EXTENSION);
                 exportImage(tag.getDefaultBackdrop(), parent, showTitle + NfoParser.BACKDROP_EXTENSION);
                 // Mark exported only after the show NFO itself was written successfully, so a
                 // failed NFO write can be retried by a later episode. Dedup is keyed on the NFO:
                 // image copies are best-effort (exportImage swallows failures) and are not retried.
-                if (exportContext != null) exportContext.put(exportKey);
-            } finally {
-                if (writer != null) {
+                if (exportContext != null)
+                    exportContext.put(exportKey);
+            }
+            finally
+            {
+                if (writer != null)
+                {
                     // writer is only != null if writing nfo has thrown an exception
                     // -> get rid of potentially semi-complete nfo files.
-                    editor.delete();
                     IOUtils.closeSilently(writer);
+                    editor.delete();
                 }
             }
-        } catch (Exception e) {
+        }
+        catch (Exception e)
+        {
+            CheckedExport state = CHECKED.get();
+            if (state != null && !nfoWritten)
+                state.failed = true;
             log.error("exportInternal: caught exception for uri {}", exportTarget, e);
         }
-
     }
 
     // single worker so concurrent exports cannot write the same show NFO/poster at once
     private static final ExecutorService EXPORT_EXECUTOR = Executors.newSingleThreadExecutor();
 
-    static void enqueueExportTask(Runnable task) {
+    static void enqueueExportTask(Runnable task)
+    {
         EXPORT_EXECUTOR.execute(task);
     }
 
-    public static void export(Uri video, BaseTags tag, ExportContext exportContext) throws IOException {
+    public static void export(Uri video, BaseTags tag, ExportContext exportContext) throws IOException
+    {
         export(video, tag, exportContext, null);
     }
 
@@ -428,21 +558,35 @@ public class NfoWriter {
      * The callback is useful for callers which report progress for the actual single-worker
      * export queue rather than merely for the records they have dispatched to it.
      */
-    public static void export(Uri video, BaseTags tag, ExportContext exportContext, Runnable completion) throws IOException {
+    public static void export(Uri video, BaseTags tag, ExportContext exportContext, Runnable completion)
+        throws IOException
+    {
         enqueueExportTask(() -> {
-            try {
-                if (tag instanceof MovieTags) {
-                    exportInternal(video, (MovieTags)tag);
-                } else if (tag instanceof EpisodeTags) {
-                    EpisodeTags etag = (EpisodeTags) tag;
-                    exportInternal(video, etag);
-                    // checks if this showTags was already exported within this context
-                    exportInternal(video, etag.getShowTags(), exportContext);
+            synchronized (WRITE_LOCK)
+            {
+                try
+                {
+                    if (tag instanceof MovieTags)
+                    {
+                        exportInternal(video, (MovieTags)tag);
+                    }
+                    else if (tag instanceof EpisodeTags)
+                    {
+                        EpisodeTags etag = (EpisodeTags)tag;
+                        exportInternal(video, etag);
+                        // checks if this showTags was already exported within this context
+                        exportInternal(video, etag.getShowTags(), exportContext);
+                    }
                 }
-            } catch (IOException e) {
-                log.error("export: failed for {}", video, e);
-            } finally {
-                if (completion != null) completion.run();
+                catch (IOException e)
+                {
+                    log.error("export: failed for {}", video, e);
+                }
+                finally
+                {
+                    if (completion != null)
+                        completion.run();
+                }
             }
         });
     }
@@ -450,34 +594,47 @@ public class NfoWriter {
     /** Blocks until every export queued before this call has finished. Call from a
      *  background thread before a batch/scrape service reports completion or stops,
      *  otherwise queued exports can be lost when the process is terminated. */
-    public static void awaitPendingExports() {
-        try {
+    public static void awaitPendingExports()
+    {
+        try
+        {
             // the executor is single-threaded and FIFO, so once this barrier task runs
             // all previously submitted exports have completed
-            EXPORT_EXECUTOR.submit(() -> { }).get();
-        } catch (InterruptedException e) {
+            EXPORT_EXECUTOR.submit(() -> {}).get();
+        }
+        catch (InterruptedException e)
+        {
             Thread.currentThread().interrupt();
-        } catch (ExecutionException e) {
+        }
+        catch (ExecutionException e)
+        {
             log.error("awaitPendingExports: barrier task failed", e);
         }
     }
 
-    private static void exportImage(ScraperImage image, Uri folder,
-            String imageName) {
+    private static void exportImage(ScraperImage image, Uri folder, String imageName)
+    {
 
         // relocate uri for local files to writeable location to comply with API30
         Uri target = FileUtils.buildChildUri(relocateNfoAppPublicDir(folder), imageName);
-        if (log.isDebugEnabled()) log.debug("exportImage: {} -> {}", folder, target);
-        if (image != null) {
+        if (log.isDebugEnabled())
+            log.debug("exportImage: {} -> {}", folder, target);
+        if (image != null)
+        {
             File file = image.getLargeFileF();
             Uri from = Uri.parse(file.getAbsolutePath());
             FileEditor editor = FileEditorFactoryWithUpnp.getFileEditorForUrl(from, null);
-            if (from!=null && editor.exists()) {
-                if (target != null) {
-                    try {
+            if (from != null && editor.exists())
+            {
+                if (target != null)
+                {
+                    try
+                    {
                         editor.copyFileTo(target, null);
                         target = null;
-                    } catch (Exception e) {
+                    }
+                    catch (Exception e)
+                    {
                         // target will not be null > will be deleted
                     }
                 }
@@ -485,7 +642,8 @@ public class NfoWriter {
         }
     }
 
-    public static boolean isNfoAutoExportEnabled(Context context) {
+    public static boolean isNfoAutoExportEnabled(Context context)
+    {
         SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(context);
         String prefKey = context.getString(R.string.nfo_export_auto_prefkey);
         boolean prefDefault = context.getResources().getBoolean(R.bool.nfo_export_auto_default);

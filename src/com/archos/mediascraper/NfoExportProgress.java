@@ -9,6 +9,14 @@ import java.util.function.Consumer;
 /** Reports completed export tasks, not rows merely dispatched to NfoWriter's queue. */
 public final class NfoExportProgress
 {
+    public enum Outcome
+    {
+        WRITTEN,
+        SKIPPED_READ_ONLY,
+        FAILED,
+        CANCELLED,
+        UNREPORTED
+    }
     public static final class Snapshot
     {
         public final long jobId;
@@ -16,9 +24,20 @@ public final class NfoExportProgress
         public final int total;
         public final String currentTitle;
         public final boolean finished;
+        public final boolean cancelled;
+        public final int written, skippedReadOnly, failed;
 
         Snapshot(long jobId, int done, int total, String currentTitle, boolean finished)
         {
+            this(jobId, done, total, currentTitle, finished, false, 0, 0, 0);
+        }
+        Snapshot(long jobId, int done, int total, String currentTitle, boolean finished, boolean cancelled, int written,
+                 int skippedReadOnly, int failed)
+        {
+            this.cancelled = cancelled;
+            this.written = written;
+            this.skippedReadOnly = skippedReadOnly;
+            this.failed = failed;
             this.jobId = jobId;
             this.done = done;
             this.total = total;
@@ -32,6 +51,8 @@ public final class NfoExportProgress
         private final long jobId;
         private final int total;
         private int done;
+        private int written, skipped, failed;
+        private boolean finished, cancelled;
 
         private Tracker(int total)
         {
@@ -42,18 +63,38 @@ public final class NfoExportProgress
 
         public synchronized void completed(String title)
         {
-            if (done >= total)
-                return;
-            done++;
-            publish(new Snapshot(jobId, done, total, title == null ? "" : title, done == total));
+            completed(title, Outcome.UNREPORTED);
         }
-
+        public synchronized void completed(String title, Outcome outcome)
+        {
+            if (finished || done >= total)
+                return;
+            if (outcome == Outcome.CANCELLED)
+            {
+                cancelled = true;
+                return;
+            }
+            done++;
+            if (outcome == Outcome.WRITTEN)
+                written++;
+            else if (outcome == Outcome.SKIPPED_READ_ONLY)
+                skipped++;
+            else if (outcome == Outcome.FAILED)
+                failed++;
+            publish(new Snapshot(jobId, done, total, title == null ? "" : title, done == total, cancelled, written,
+                                 skipped, failed));
+        }
         public synchronized void finish()
         {
+            finish(false);
+        }
+        public synchronized void finish(boolean cancelled)
+        {
+            this.cancelled |= cancelled;
+            finished = true;
             if (current.jobId == jobId)
-            {
-                publish(new Snapshot(jobId, done, total, current.currentTitle, true));
-            }
+                publish(new Snapshot(jobId, done, total, current.currentTitle, true, this.cancelled, written, skipped,
+                                     failed));
         }
     }
 

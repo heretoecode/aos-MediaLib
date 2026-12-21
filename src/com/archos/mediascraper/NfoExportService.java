@@ -265,55 +265,39 @@ public class NfoExportService extends Service implements DefaultLifecycleObserve
         removeDirTask(data);
     }
 
+    private volatile NfoExportJob.Job ownedJob;
+
     private void handleCursor(Cursor cursor)
     {
-        if (cursor == null)
-            return;
-        NfoExportProgress.Tracker progress = NfoExportProgress.begin(cursor.getCount());
-        try (Cursor rows = cursor)
+        try
         {
-            NfoWriter.ExportContext exportContext = new NfoWriter.ExportContext();
-            while (rows.moveToNext() && isForeground)
+            NfoExportJob.Plan plan = NfoExportJob.fromCursor(cursor);
+            NfoExportJob.Job job = NfoExportJob.start(this, plan);
+            ownedJob = job;
+            try
             {
-                long id = rows.getLong(0);
-                int type = rows.getInt(1);
-                BaseTags tags = type == BaseTags.MOVIE     ? TagsFactory.buildMovieTags(this, id)
-                                : type == BaseTags.TV_SHOW ? TagsFactory.buildEpisodeTags(this, id)
-                                                           : null;
-                if (tags == null)
-                {
-                    progress.completed("");
-                    continue;
-                }
-                String title = tags.getTitle();
-                try
-                {
-                    NfoWriter.export(tags.getFile(), tags, exportContext, () -> progress.completed(title));
-                }
-                catch (IOException failure)
-                {
-                    log.warn("NFO export could not be queued", failure);
-                    progress.completed(title);
-                }
+                job.await();
+            }
+            catch (InterruptedException stopped)
+            {
+                job.cancel();
+                Thread.currentThread().interrupt();
+            }
+            finally
+            {
+                ownedJob = null;
             }
         }
-        finally
+        catch (IOException | IllegalStateException failure)
         {
-            NfoWriter.awaitPendingExports();
-            progress.finish();
+            log.warn("NFO export could not start", failure);
         }
     }
 
     private static final Uri URI = VideoStore.Video.Media.EXTERNAL_CONTENT_URI;
-    private static final String[] PROJECTION = {
-        VideoColumns.ARCHOS_MEDIA_SCRAPER_ID,   // 0
-        VideoColumns.ARCHOS_MEDIA_SCRAPER_TYPE, // 1
-    };
-    private static final String SELECTION_ALL =
-        VideoColumns.ARCHOS_MEDIA_SCRAPER_ID + " > 0 AND " + VideoColumns.ARCHOS_MEDIA_SCRAPER_TYPE + " > 0";
-    private static final String SELECTION_FOLDER = VideoColumns.ARCHOS_MEDIA_SCRAPER_ID + " > 0 AND " +
-                                                   VideoColumns.ARCHOS_MEDIA_SCRAPER_TYPE + " > 0 AND " +
-                                                   MediaColumns.DATA + " LIKE ?||'/%'";
+    private static final String[] PROJECTION = NfoExportJob.PROJECTION;
+    private static final String SELECTION_ALL = "1";
+    private static final String SELECTION_FOLDER = MediaColumns.DATA + " LIKE ?||'/%' ESCAPE '\\'";
     private static final String ORDER = MediaColumns.DATA;
 
     private Cursor getAllCursor()
@@ -328,7 +312,7 @@ public class NfoExportService extends Service implements DefaultLifecycleObserve
         if (path.endsWith("/"))
             path = path.substring(0, path.length() - 1);
         ContentResolver cr = getContentResolver();
-        String[] selectionArgs = {path};
+        String[] selectionArgs = {path.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")};
         return cr.query(URI, PROJECTION, SELECTION_FOLDER, selectionArgs, ORDER);
     }
 
@@ -352,6 +336,9 @@ public class NfoExportService extends Service implements DefaultLifecycleObserve
     private void cleanup()
     {
         isForeground = false;
+        NfoExportJob.Job job = ownedJob;
+        if (job != null)
+            job.cancel();
         // Clear the scheduled tasks
         sScheduledTasks.clear();
         // Cancel the notification
