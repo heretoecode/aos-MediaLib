@@ -38,7 +38,8 @@ import okhttp3.logging.HttpLoggingInterceptor;
 // TheIntroDB api helper, see https://theintrodb.org/docs (openapi v4).
 // GET-only (no api key required for /media). Modeled on OpenSubtitlesApiHelper,
 // with the OkHttp disk-cache + trace logging trick from MyTmdb for easier debug.
-public class IntroDbApiHelper {
+public class IntroDbApiHelper
+{
 
     private static final Logger log = LoggerFactory.getLogger(IntroDbApiHelper.class);
 
@@ -60,15 +61,19 @@ public class IntroDbApiHelper {
     private static OkHttpClient httpClient;
     private static String baseUrl;
 
-    private IntroDbApiHelper(Cache cache) {
+    private IntroDbApiHelper(Cache cache)
+    {
         OkHttpClient.Builder builder = new OkHttpClient.Builder();
         // MyTmdb trick: shared disk cache + cache-control rewrite (skips caching 404/401),
         // plus an optional cache-hit logger when tracing.
-        if (cache != null) {
+        if (cache != null)
+        {
             builder.cache(cache).addNetworkInterceptor(new ScraperCache.CacheInterceptor());
-            if (log.isTraceEnabled()) builder.addInterceptor(new ScraperCache.isCacheResponding());
+            if (log.isTraceEnabled())
+                builder.addInterceptor(new ScraperCache.isCacheResponding());
         }
-        if (log.isTraceEnabled()) {
+        if (log.isTraceEnabled())
+        {
             HttpLoggingInterceptor logging = new HttpLoggingInterceptor();
             logging.setLevel(HttpLoggingInterceptor.Level.BODY);
             builder.addNetworkInterceptor(logging);
@@ -80,84 +85,124 @@ public class IntroDbApiHelper {
     }
 
     // Initialize with a context to enable the shared OkHttp disk cache (recommended).
-    public static void init(Context context) {
-        synchronized (IntroDbApiHelper.class) {
+    public static void init(Context context)
+    {
+        synchronized (IntroDbApiHelper.class)
+        {
             sInstance = new IntroDbApiHelper(ScraperCache.getCache(context.getApplicationContext()));
         }
     }
 
     // Falls back to a no-cache client if init(Context) was never called.
-    public static IntroDbApiHelper getInstance() {
-        if (sInstance == null) {
-            synchronized (IntroDbApiHelper.class) {
-                if (sInstance == null) sInstance = new IntroDbApiHelper(null);
+    public static IntroDbApiHelper getInstance()
+    {
+        if (sInstance == null)
+        {
+            synchronized (IntroDbApiHelper.class)
+            {
+                if (sInstance == null)
+                    sInstance = new IntroDbApiHelper(null);
             }
         }
         return sInstance;
     }
 
-    public static int getLastQueryResult() { return LAST_QUERY_RESULT; }
-    public static String getLastQueryMessage() { return LAST_QUERY_MESSAGE; }
+    public static int getLastQueryResult()
+    {
+        return LAST_QUERY_RESULT;
+    }
+    public static String getLastQueryMessage()
+    {
+        return LAST_QUERY_MESSAGE;
+    }
 
     // Query GET /media. Returns null on error or when no usable data was returned.
     // v4 uses ids in priority order tvdb_id -> tmdb_id -> imdb_id; season/episode
     // are read in the numbering of the id that resolves. We only set tmdb_id (and
     // imdb_id for shows), so TMDB-derived season/episode keep TMDB numbering.
-    public static IntroDbResult getMedia(IntroDbQueryParams params) throws IOException {
+    public static IntroDbResult getMedia(IntroDbQueryParams params) throws IOException
+    {
         getInstance();
-        if (params == null || !params.hasIdentifier()) {
+        if (params == null || !params.hasIdentifier())
+        {
             log.warn("getMedia: no identifier provided");
             LAST_QUERY_RESULT = RESULT_CODE_BAD_REQUEST;
             return null;
         }
-        if (log.isDebugEnabled()) log.debug("getMedia: {}", params);
+        if (log.isDebugEnabled())
+            log.debug("getMedia: {}", params);
 
         HttpUrl.Builder urlBuilder = HttpUrl.parse(baseUrl + "media").newBuilder();
-        if (params.getTmdbId() != null) urlBuilder.addQueryParameter("tmdb_id", String.valueOf(params.getTmdbId()));
-        if (params.getTvdbId() != null) urlBuilder.addQueryParameter("tvdb_id", String.valueOf(params.getTvdbId()));
-        if (params.getImdbId() != null) urlBuilder.addQueryParameter("imdb_id", params.getImdbId());
-        if (params.isShow()) {
-            if (params.getSeason() != null) urlBuilder.addQueryParameter("season", String.valueOf(params.getSeason()));
-            if (params.getEpisode() != null) urlBuilder.addQueryParameter("episode", String.valueOf(params.getEpisode()));
+        if (params.getTmdbId() != null)
+            urlBuilder.addQueryParameter("tmdb_id", String.valueOf(params.getTmdbId()));
+        if (params.getTvdbId() != null)
+            urlBuilder.addQueryParameter("tvdb_id", String.valueOf(params.getTvdbId()));
+        if (params.getImdbId() != null)
+            urlBuilder.addQueryParameter("imdb_id", params.getImdbId());
+        if (params.isShow())
+        {
+            if (params.getSeason() != null)
+                urlBuilder.addQueryParameter("season", String.valueOf(params.getSeason()));
+            if (params.getEpisode() != null)
+                urlBuilder.addQueryParameter("episode", String.valueOf(params.getEpisode()));
         }
         if (params.getDurationMs() != null && params.getDurationMs() > 0)
             urlBuilder.addQueryParameter("duration_ms", String.valueOf(params.getDurationMs()));
         String url = urlBuilder.build().toString();
 
-        Request request = new Request.Builder()
-                .url(url)
-                .get()
-                .addHeader(USER_AGENT, USER_AGENT_VALUE)
-                .build();
+        Request request = new Request.Builder().url(url).get().addHeader(USER_AGENT, USER_AGENT_VALUE).build();
 
-        try (Response response = httpClient.newCall(request).execute()) {
-            parseResponse(response);
-            if (!response.isSuccessful()) {
-                if (LAST_QUERY_RESULT == RESULT_CODE_NOT_FOUND)
-                    log.debug("getMedia: no data for {} (404)", params);
-                else
-                    log.warn("getMedia: not successful, code={}, message={}", LAST_QUERY_RESULT, LAST_QUERY_MESSAGE);
-                return null;
+        try (com.archos.medialib.MetadataRequestDiagnostics trace =
+                 com.archos.medialib.MetadataRequestDiagnostics.open("introdb_org", "media"))
+        {
+            try (Response response = httpClient.newCall(request).execute())
+            {
+                trace.response(response.code());
+                parseResponse(response);
+                if (!response.isSuccessful())
+                {
+                    if (LAST_QUERY_RESULT == RESULT_CODE_NOT_FOUND)
+                        log.debug("getMedia: no data for {} (404)", params);
+                    else
+                        log.warn("getMedia: not successful, code={}, message={}", LAST_QUERY_RESULT,
+                                 LAST_QUERY_MESSAGE);
+                    return null;
+                }
+                String responseBody = response.body().string();
+                trace.body(responseBody.getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
+                try
+                {
+                    JSONObject json = new JSONObject(responseBody);
+                    IntroDbResult result = parseMedia(json);
+                    if (log.isDebugEnabled())
+                        log.debug("getMedia: parsed {}", result);
+                    return result;
+                }
+                catch (JSONException e)
+                {
+                    trace.failed(e, "parse");
+                    log.error("getMedia: caught JSONException", e);
+                }
             }
-            String responseBody = response.body().string();
-            try {
-                JSONObject json = new JSONObject(responseBody);
-                IntroDbResult result = parseMedia(json);
-                if (log.isDebugEnabled()) log.debug("getMedia: parsed {}", result);
-                return result;
-            } catch (JSONException e) {
-                log.error("getMedia: caught JSONException", e);
+            catch (IOException | RuntimeException failure)
+            {
+                trace.failed(failure, "transport_or_decode");
+                throw failure;
             }
         }
         return null;
     }
 
-    private static IntroDbResult parseMedia(JSONObject json) {
+    private static IntroDbResult parseMedia(JSONObject json)
+    {
         IntroDbResult result = new IntroDbResult();
         result.setType(json.optString("type", null));
-        if (json.has("tvdb_id") && !json.isNull("tvdb_id")) result.setTvdbId(json.optInt("tvdb_id"));
-        if (json.has("season") && !json.isNull("season")) result.setSeason(json.optInt("season"));
-        if (json.has("episode") && !json.isNull("episode")) result.setEpisode(json.optInt("episode"));
+        if (json.has("tvdb_id") && !json.isNull("tvdb_id"))
+            result.setTvdbId(json.optInt("tvdb_id"));
+        if (json.has("season") && !json.isNull("season"))
+            result.setSeason(json.optInt("season"));
+        if (json.has("episode") && !json.isNull("episode"))
+            result.setEpisode(json.optInt("episode"));
         parseSegments(json, "intro", result.getIntro());
         parseSegments(json, "recap", result.getRecap());
         parseSegments(json, "credits", result.getCredits());
@@ -165,42 +210,55 @@ public class IntroDbApiHelper {
         return result;
     }
 
-    private static void parseSegments(JSONObject root, String key, List<IntroDbResult.Segment> out) {
-        if (!root.has(key) || root.isNull(key)) return;
+    private static void parseSegments(JSONObject root, String key, List<IntroDbResult.Segment> out)
+    {
+        if (!root.has(key) || root.isNull(key))
+            return;
         JSONArray array = root.optJSONArray(key);
-        if (array == null) return;
-        for (int i = 0; i < array.length(); i++) {
+        if (array == null)
+            return;
+        for (int i = 0; i < array.length(); i++)
+        {
             JSONObject segment = array.optJSONObject(i);
-            if (segment == null) continue;
+            if (segment == null)
+                continue;
             Long startMs = optNullableLong(segment, "start_ms");
             Long endMs = optNullableLong(segment, "end_ms");
             // v4 uses end_ms == 0 as the "no segment" marker: not a skip.
-            if (endMs != null && endMs <= 0) continue;
+            if (endMs != null && endMs <= 0)
+                continue;
             out.add(new IntroDbResult.Segment(startMs, endMs));
         }
     }
 
-    private static Long optNullableLong(JSONObject object, String key) {
-        if (object == null || !object.has(key) || object.isNull(key)) return null;
+    private static Long optNullableLong(JSONObject object, String key)
+    {
+        if (object == null || !object.has(key) || object.isNull(key))
+            return null;
         return object.optLong(key);
     }
 
-    private static int parseResponse(Response response) {
-        if (response == null) {
+    private static int parseResponse(Response response)
+    {
+        if (response == null)
+        {
             log.warn("parseResponse: response is null");
             LAST_QUERY_RESULT = RESULT_CODE_SERVER_ISSUE;
             return LAST_QUERY_RESULT;
         }
         int status = response.code();
         LAST_QUERY_MESSAGE = response.message();
-        if (status != 200) log.warn("parseResponse: status={}, message={}", status, LAST_QUERY_MESSAGE);
-        else if (log.isTraceEnabled()) log.trace("parseResponse: status={}, message={}", status, LAST_QUERY_MESSAGE);
-        switch (status) {
-            case 200 -> LAST_QUERY_RESULT = RESULT_CODE_OK;
-            case 400 -> LAST_QUERY_RESULT = RESULT_CODE_BAD_REQUEST;
-            case 404 -> LAST_QUERY_RESULT = RESULT_CODE_NOT_FOUND;
-            case 429 -> LAST_QUERY_RESULT = RESULT_CODE_TOO_MANY_REQUESTS;
-            default -> LAST_QUERY_RESULT = (status >= 500 && status <= 599) ? RESULT_CODE_SERVER_ISSUE : status;
+        if (status != 200)
+            log.warn("parseResponse: status={}, message={}", status, LAST_QUERY_MESSAGE);
+        else if (log.isTraceEnabled())
+            log.trace("parseResponse: status={}, message={}", status, LAST_QUERY_MESSAGE);
+        switch (status)
+        {
+        case 200 -> LAST_QUERY_RESULT = RESULT_CODE_OK;
+        case 400 -> LAST_QUERY_RESULT = RESULT_CODE_BAD_REQUEST;
+        case 404 -> LAST_QUERY_RESULT = RESULT_CODE_NOT_FOUND;
+        case 429 -> LAST_QUERY_RESULT = RESULT_CODE_TOO_MANY_REQUESTS;
+        default -> LAST_QUERY_RESULT = (status >= 500 && status <= 599) ? RESULT_CODE_SERVER_ISSUE : status;
         }
         return LAST_QUERY_RESULT;
     }
