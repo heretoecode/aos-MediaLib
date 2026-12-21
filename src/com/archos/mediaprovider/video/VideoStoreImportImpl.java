@@ -152,60 +152,67 @@ public class VideoStoreImportImpl
                       (countStart == 0 ? State.INITIAL_IMPORT : State.REGULAR_IMPORT));
         ImportState.VIDEO.setState(countStart == 0 ? State.INITIAL_IMPORT : State.REGULAR_IMPORT);
 
-        String state = Environment.getExternalStorageState();
-        if (Environment.MEDIA_MOUNTED.equals(state) || Environment.MEDIA_MOUNTED_READ_ONLY.equals(state))
+        try
         {
-            ensureSdCardPath();
-            LocalReconciliationResult reconciliation;
-            int copy;
-            if (countStart == 0)
+            String state = Environment.getExternalStorageState();
+            if (Environment.MEDIA_MOUNTED.equals(state) || Environment.MEDIA_MOUNTED_READ_ONLY.equals(state))
             {
-                // Keep the paged importer for an empty database: every MediaStore row is new and
-                // retaining the complete dataset for reconciliation would waste memory.
-                reconciliation = new LocalReconciliationResult();
-                copy = copyData(mCr, null);
-            }
-            else
-            {
-                ReconciliationSnapshot snapshot = loadMountedStorageSnapshot(mCr, getMountedStorageLocations());
-                if (snapshot.complete)
+                ensureSdCardPath();
+                LocalReconciliationResult reconciliation;
+                int copy;
+                if (countStart == 0)
                 {
-                    reconciliation = reconcileStorageSnapshot(mCr, snapshot, mContext);
-                    copy = copySnapshotData(mCr, snapshot, null);
-                }
-                else
-                {
-                    log.warn("doFullImport: reconciliation snapshot incomplete; using paged importer");
+                    // Keep the paged importer for an empty database: every MediaStore row is new and
+                    // retaining the complete dataset for reconciliation would waste memory.
                     reconciliation = new LocalReconciliationResult();
                     copy = copyData(mCr, null);
                 }
+                else
+                {
+                    ReconciliationSnapshot snapshot = loadMountedStorageSnapshot(mCr, getMountedStorageLocations());
+                    if (snapshot.complete)
+                    {
+                        reconciliation = reconcileStorageSnapshot(mCr, snapshot, mContext);
+                        copy = copySnapshotData(mCr, snapshot, null);
+                    }
+                    else
+                    {
+                        log.warn("doFullImport: reconciliation snapshot incomplete; using paged importer");
+                        reconciliation = new LocalReconciliationResult();
+                        copy = copyData(mCr, null);
+                    }
+                }
+                // External storage is available, proceed with your operation
+                // delete everything that was not replaced, ! only if it is on primary local storage !
+                String existingFiles = getRemoteIdList(mCr);
+                int del = reconciliation.removed;
+                updateVolumeHiddenStates(existingFiles);
+                int countEnd = getLocalCount(mCr);
+                log.info("full import +:" + copy + " ~:" + reconciliation.updated + " -:" + del + " " +
+                         countStart + "=>" + countEnd);
+                PreviewLocalImportTrace.reconciled(copy, reconciliation.updated, reconciliation.removed);
+                ImportState.VIDEO.setDeleting(false);
+                // then trigger scan of new data
+                doScan(mCr, mContext, mBlackList);
+                // ...
             }
-            // External storage is available, proceed with your operation
-            // delete everything that was not replaced, ! only if it is on primary local storage !
-            String existingFiles = getRemoteIdList(mCr);
-            int del = reconciliation.removed;
-            updateVolumeHiddenStates(existingFiles);
-            int countEnd = getLocalCount(mCr);
-            log.info("full import +:" + copy + " ~:" + reconciliation.updated + " -:" + del + " " + countStart + "=>" +
-                     countEnd);
-            PreviewLocalImportTrace.reconciled(copy, reconciliation.updated, reconciliation.removed);
-            ImportState.VIDEO.setDeleting(false);
-            // then trigger scan of new data
-            doScan(mCr, mContext, mBlackList);
-            // ...
+            else
+            {
+                // External storage is not available, handle this situation
+                log.error("doFullImport: external storage (volume: 'external_primary') is not available");
+                PreviewLocalImportTrace.problem("doFullImport",
+                                                new IllegalStateException("Import stage did not complete"));
+            }
         }
-        else
+        finally
         {
-            // External storage is not available, handle this situation
-            log.error("doFullImport: external storage (volume: 'external_primary') is not available");
-            PreviewLocalImportTrace.problem("doFullImport", new IllegalStateException("Import stage did not complete"));
+            ImportState.VIDEO.setDeleting(false);
+            ImportState.VIDEO.setNumberOfFilesRemainingToDelete(0);
+            ImportState.VIDEO.setRemainingCount(0);
+            ImportState.VIDEO.setState(State.IDLE);
+            if (log.isDebugEnabled())
+                log.debug("doFullImport: ImportState.VIDEO.setState(State.IDLE)");
         }
-        ImportState.VIDEO.setDeleting(false);
-        ImportState.VIDEO.setNumberOfFilesRemainingToDelete(0);
-        ImportState.VIDEO.setRemainingCount(0);
-        ImportState.VIDEO.setState(State.IDLE);
-        if (log.isDebugEnabled())
-            log.debug("doFullImport: ImportState.VIDEO.setState(State.IDLE)");
     }
 
     public void doIncrementalImport()
@@ -217,55 +224,60 @@ public class VideoStoreImportImpl
             log.debug("doIncrementalImport: ImportState.VIDEO.setState {}",
                       (countStart == 0 ? State.INITIAL_IMPORT : State.REGULAR_IMPORT));
 
-        String state = Environment.getExternalStorageState();
-        if (Environment.MEDIA_MOUNTED.equals(state) || Environment.MEDIA_MOUNTED_READ_ONLY.equals(state))
+        try
         {
-            ensureSdCardPath();
-            // Capture the old maximum before remapping; a remapped high id must not cause
-            // copyData to skip lower new MediaStore ids from the same import pass.
-            String maxLocal = getMaxId(mCr);
-            ReconciliationSnapshot snapshot = loadMountedStorageSnapshot(mCr, getMountedStorageLocations());
-            LocalReconciliationResult reconciliation;
-            int copy;
-            // Copy only MediaStore ids newer than the maximum captured before reconciliation.
-            if (snapshot.complete)
+            String state = Environment.getExternalStorageState();
+            if (Environment.MEDIA_MOUNTED.equals(state) || Environment.MEDIA_MOUNTED_READ_ONLY.equals(state))
             {
-                reconciliation = reconcileStorageSnapshot(mCr, snapshot, mContext);
-                copy = copySnapshotData(mCr, snapshot, maxLocal);
+                ensureSdCardPath();
+                // Capture the old maximum before remapping; a remapped high id must not cause
+                // copyData to skip lower new MediaStore ids from the same import pass.
+                String maxLocal = getMaxId(mCr);
+                ReconciliationSnapshot snapshot = loadMountedStorageSnapshot(mCr, getMountedStorageLocations());
+                LocalReconciliationResult reconciliation;
+                int copy;
+                // Copy only MediaStore ids newer than the maximum captured before reconciliation.
+                if (snapshot.complete)
+                {
+                    reconciliation = reconcileStorageSnapshot(mCr, snapshot, mContext);
+                    copy = copySnapshotData(mCr, snapshot, maxLocal);
+                }
+                else
+                {
+                    log.warn("doIncrementalImport: reconciliation snapshot incomplete; using paged importer");
+                    reconciliation = new LocalReconciliationResult();
+                    copy = copyData(mCr, maxLocal);
+                }
+                String existingFiles = getRemoteIdList(mCr);
+                int del = 0;
+                updateVolumeHiddenStates(existingFiles);
+
+                del = reconciliation.removed;
+                int countEnd = getLocalCount(mCr);
+                log.info("part import +:" + copy + " ~:" + reconciliation.updated + " -:" + del + " " +
+                         countStart + "=>" + countEnd);
+                PreviewLocalImportTrace.reconciled(copy, reconciliation.updated, reconciliation.removed);
+                ImportState.VIDEO.setDeleting(false);
+                // then trigger scan of new data
+                doScan(mCr, mContext, mBlackList);
             }
             else
             {
-                log.warn("doIncrementalImport: reconciliation snapshot incomplete; using paged importer");
-                reconciliation = new LocalReconciliationResult();
-                copy = copyData(mCr, maxLocal);
+                // External storage is not available, handle this situation
+                log.error("doIncrementalImport: external storage (volume: 'external_primary') is not available");
+                PreviewLocalImportTrace.problem("doIncrementalImport",
+                                                new IllegalStateException("Import stage did not complete"));
             }
-            String existingFiles = getRemoteIdList(mCr);
-            int del = 0;
-            updateVolumeHiddenStates(existingFiles);
-
-            del = reconciliation.removed;
-            int countEnd = getLocalCount(mCr);
-            log.info("part import +:" + copy + " ~:" + reconciliation.updated + " -:" + del + " " + countStart + "=>" +
-                     countEnd);
-            PreviewLocalImportTrace.reconciled(copy, reconciliation.updated, reconciliation.removed);
-            ImportState.VIDEO.setDeleting(false);
-            // then trigger scan of new data
-            doScan(mCr, mContext, mBlackList);
         }
-        else
+        finally
         {
-            // External storage is not available, handle this situation
-            log.error("doIncrementalImport: external storage (volume: 'external_primary') is not available");
-            PreviewLocalImportTrace.problem("doIncrementalImport",
-                                            new IllegalStateException("Import stage did not complete"));
+            ImportState.VIDEO.setDeleting(false);
+            ImportState.VIDEO.setNumberOfFilesRemainingToDelete(0);
+            ImportState.VIDEO.setRemainingCount(0);
+            ImportState.VIDEO.setState(State.IDLE);
+            if (log.isDebugEnabled())
+                log.debug("doIncrementalImport: ImportState.VIDEO.setState(State.IDLE)");
         }
-
-        ImportState.VIDEO.setDeleting(false);
-        ImportState.VIDEO.setNumberOfFilesRemainingToDelete(0);
-        ImportState.VIDEO.setRemainingCount(0);
-        ImportState.VIDEO.setState(State.IDLE);
-        if (log.isDebugEnabled())
-            log.debug("doIncrementalImport: ImportState.VIDEO.setState(State.IDLE)");
     }
 
     static final class LocalReconciliationResult
