@@ -29,7 +29,9 @@ Fantasia 2000.mkv|Movie|Fantasia 2000|49948|en
 # Parenthesized content attached to title should be preserved (issue #1665)
 OVNI(s).S01E06.FRENCH.1080p.BluRay.x264.DTS-HDMA.5.1.mkv|Show|OVNI(s)|108353|fr
 Paris_Police_1900-S01E01-Épisode_1-720p-AVC-EAC3-5.1.mkv|Show|Paris Police 1900|93911|fr
-1984.mkv|Movie|1984|1984|en
+# Explicit release year disambiguates the two identically titled adaptations.
+# Bare numeric-title preservation remains tested in MovieDefaultMatcherTest.
+1984 (1956).mkv|Movie|1984|1984|en
 Nineteen Eighty-Four (1984).mkv|Movie|Nineteen Eighty-Four|9314|en
 1917.2019.2160p.HDR10Plus.BluRay.8CH.x265.HEVC-PSA.mkv|Movie|1917|530915|en
 2067.2020.1080p.10bit.BluRay.6CH.x265.HEVC-PSA.mkv|Movie|2067|528085|en
@@ -115,7 +117,9 @@ smb://192.168.0.10:445/download/transmission/Doctor Who Classic (1963)/Saison 1/
 # The 6th column documents the real auto-scrape (Scraper.getAutoDetails) outcome: the title-collision cascade
 # fallback (ShowScraper4.searchWithTitleCollisionFallback) retries the tied-distance candidate 121 and finds a
 # genuine episode there, so the real end-to-end scrape correctly resolves to the classic show.
-/download/Doctor Who - S01E018 - Marco Polo (5) - Rider from Shang-Tu (Recon).mkv|Show|Doctor Who|57243|en|121
+# Supernova (15 Dec 2026): TMDB's ranking changed and the search itself now returns the classic show (121) first,
+# the right answer; the row expects it in both columns.
+/download/Doctor Who - S01E018 - Marco Polo (5) - Rider from Shang-Tu (Recon).mkv|Show|Doctor Who|121|en|121
 ./电视剧/火与水：阿凡达电影制作特辑/火与水：阿凡达电影制作特辑.S01/火与水：阿凡达电影制作特辑.Fire.and.Water.Making.the.Avatar.Films.S01E01.1080p.HD中字.mp4|Show|火与水：阿凡达电影制作特辑|303109|zh
 ./电视剧/火与水：阿凡达电影制作特辑/火与水：阿凡达电影制作特辑.S01/火与水：阿凡达电影制作特辑.Fire.and.Water.Making.the.Avatar.Films.S01E01.1080p.HD中字.mp4|Show|火与水：阿凡达电影制作特辑|303109|zh-CN
 ./电视剧/火与水：阿凡达电影制作特辑/火与水：阿凡达电影制作特辑.S01/火与水：阿凡达电影制作特辑.Fire.and.Water.Making.the.Avatar.Films.S01E01.1080p.HD中字.mp4|Show|火与水：阿凡达电影制作特辑|303109|zh-TW
