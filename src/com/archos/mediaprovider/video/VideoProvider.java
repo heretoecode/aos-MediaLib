@@ -1509,13 +1509,16 @@ public class VideoProvider extends ContentProvider implements DefaultLifecycleOb
         if (foreground) {
             if (log.isDebugEnabled()) log.debug("handleForeGround: app is foreground VideoStoreImportService.startService");
             ArchosUtils.addBreadcrumb(SentryLevel.INFO, "handleForeGround", "app is foreground VideoStoreImportService.startService");
-            VideoStoreImportService.startService(getContext());
+            // D14: only when there is likely something to find (back within 30 min: no; else not in the last 6 h).
+            if (ForegroundImportRule.dueAndRecord(context))
+                VideoStoreImportService.startService(getContext());
             UpnpServiceManager.restartUpnpServiceIfWasStartedBefore();
             // force check
             RemoteStateService.start(context);
             addNetworkListener();
         } else {
             if (log.isTraceEnabled()) log.trace("handleForeGround: app now in BackGround");
+            ForegroundImportRule.wentAway(context);
             UpnpServiceManager.stopServiceIfLaunched();
             removeNetworkListener();
             try {
