@@ -15,6 +15,7 @@
 package com.archos.mediaprovider.video;
 
 import android.content.ContentProviderOperation;
+import android.content.ContentProviderResult;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
@@ -1264,8 +1265,11 @@ public class VideoStoreImportImpl
     private static final String[] ID_DATA_PROJ =
         new String[] {BaseColumns._ID, MediaColumnsDATA, VideoColumns.ARCHOS_MEDIA_SCRAPER_ID};
     private static final String UPDATE_WHERE = "_id=?";
-    /** scans every file in cursor and update database, also closes cursor */
-    private void handleScanCursor(Cursor c, ContentResolver cr, Context context, Blacklist blacklist)
+    /**
+     * scans every file in cursor and update database, also closes cursor. False when there is no point in asking for
+     * the next page (NOVA 4c516d6): the metadata reader has gone, or nothing could be written.
+     */
+    boolean handleScanCursor(Cursor c, ContentResolver cr, Context context, Blacklist blacklist)
     {
         // for some reasons doScan passes a a cursor with size > WINDOW_SIZE
         // thus only process WINDOW_SIZE entries
@@ -1279,11 +1283,12 @@ public class VideoStoreImportImpl
                 c.close();
             if (log.isDebugEnabled())
                 log.debug("handleScanCursor: no media to scan");
-            return;
+            return false;
         }
 
         int scanned = 0;
         int scraped = 0;
+        boolean carryOn = true;
 
         ArrayList<ContentProviderOperation> operations = new ArrayList<ContentProviderOperation>();
         long time = System.currentTimeMillis() / 1000L;
@@ -1344,13 +1349,15 @@ public class VideoStoreImportImpl
                 {
                     PreviewLocalImportTrace.problem("handleScanCursor", e);
                     log.error("handleScanCursor: InterruptedException caught");
-                    // won't happen but stopping as soon as we can would be desired
+                    Thread.currentThread().interrupt();
+                    carryOn = false;
                     if (CRASH_ON_ERROR)
                         throw new RuntimeException(e);
                     break;
                 }
                 catch (MediaRetrieverServiceClient.ServiceManagementException e)
                 {
+                    carryOn = false;
                     PreviewLocalImportTrace.problem("handleScanCursor", e);
                     if (previewImportInterrupted())
                     {
@@ -1423,6 +1430,7 @@ public class VideoStoreImportImpl
         }
         catch (Exception e)
         {
+            carryOn = false;
             log.error("handleScanCursor: exception while moving to next cursor row!", e);
             PreviewLocalImportTrace.problem("handleScanCursor", e);
             if (CRASH_ON_ERROR)
@@ -1432,10 +1440,16 @@ public class VideoStoreImportImpl
         {
             try
             {
-                cr.applyBatch(VideoStore.AUTHORITY, operations);
+                // What was read before the reader went is kept; the file it stopped at is tried at the next scan.
+                if (!operations.isEmpty() && !anyUpdated(cr.applyBatch(VideoStore.AUTHORITY, operations)))
+                {
+                    carryOn = false;
+                    log.warn("handleScanCursor: no rows updated, stopping metadata scan");
+                }
             }
             catch (RemoteException | OperationApplicationException e1)
             {
+                carryOn = false;
                 PreviewLocalImportTrace.problem("handleScanCursor", e1);
                 log.error("handleScanCursor: RemoteException or OperationApplicationException applying batch", e1);
                 if (CRASH_ON_ERROR)
@@ -1448,6 +1462,17 @@ public class VideoStoreImportImpl
         if (scraped > 0)
             TraktService.onNewVideo(context); // done once for the full import
         // TODO MARC do an else with sync!!!
+        return carryOn;
+    }
+
+    private static boolean anyUpdated(ContentProviderResult[] results)
+    {
+        for (ContentProviderResult result : results)
+        {
+            if (result.count != null && result.count > 0)
+                return true;
+        }
+        return false;
     }
 
     private static class Job
@@ -1577,7 +1602,7 @@ public class VideoStoreImportImpl
         doScan(cr, context, blacklist, null);
     }
 
-    private void doScan(ContentResolver cr, Context context, Blacklist blacklist, String source)
+    void doScan(ContentResolver cr, Context context, Blacklist blacklist, String source)
     {
         // R35: the whole-library pass obeys the import's folders, types and exclusions for local files.
         String scope = source == null ? sScope.scanClause("_data") : " AND _data LIKE ? ESCAPE '\\'";
@@ -1634,7 +1659,8 @@ public class VideoStoreImportImpl
                 }
                 if (c != null)
                     c.moveToPosition(-1);
-                handleScanCursor(c, cr, context, blacklist);
+                if (!handleScanCursor(c, cr, context, blacklist))
+                    break;
                 afterId = nextId;
                 if (cursorCount < WINDOW_SIZE)
                 { // avoid infinite loop: trusts that handleScanCursor processes all entries
