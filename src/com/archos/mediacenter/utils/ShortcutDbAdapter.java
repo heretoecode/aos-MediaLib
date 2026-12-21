@@ -376,6 +376,15 @@ public enum ShortcutDbAdapter {
         close();
     }
 
+    public void setRescanShortcutById(Context context, boolean toRescan, long shortcutId) {
+        open(context);
+        try {
+            ContentValues values = new ContentValues(1);
+            values.put(KEY_RESCAN, toRescan ? 1 : 0);
+            mDb.update(mDatabaseTable, values, KEY_ROWID + " = ?", new String[]{Long.toString(shortcutId)});
+        } finally { close(); }
+    }
+
     public List<Shortcut> cursorToShortcutList(Cursor cursor){
         List<Shortcut>shortcuts = new ArrayList<>();
         if(cursor.getCount()>0){
