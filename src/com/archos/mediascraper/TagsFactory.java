@@ -663,6 +663,14 @@ public class TagsFactory {
         return new ArrayList<MovieTags>(tags.values());
     }
 
+    private static void readOriginalShowMetadata(Cursor cursor, ShowTags show) {
+        show.setOriginalLanguage(getStringCol(cursor, ScraperStore.Show.ORIGINAL_LANGUAGE));
+        show.setOriginalTitle(getStringCol(cursor, ScraperStore.Show.ORIGINAL_TITLE));
+        String spokenLanguages = getStringCol(cursor, ScraperStore.Show.SPOKEN_LANGUAGES);
+        show.setSpokenLanguages(spokenLanguages == null || spokenLanguages.isEmpty() ? null :
+                java.util.Arrays.asList(spokenLanguages.split(",")));
+    }
+
     public static List<ShowTags> buildShowFromCursor(Cursor cur) {
         Hashtable<Long, ShowTags> tags = new Hashtable<Long, ShowTags>();
         if(DBG) Log.d(TAG, "Building ShowTags from Cursor");
@@ -1087,6 +1095,9 @@ public class TagsFactory {
                         ScraperStore.Show.BACKDROP_ID,          // 8
                         ScraperStore.Show.COVER,                // 9
                         ScraperStore.Show.BACKDROP,             // 10
+                        ScraperStore.Show.ORIGINAL_LANGUAGE,
+                        ScraperStore.Show.ORIGINAL_TITLE,
+                        ScraperStore.Show.SPOKEN_LANGUAGES,
                 }, null, null, null);
         return buildShowTagsFromCursor(context, c, showId);
     }
@@ -1109,6 +1120,11 @@ public class TagsFactory {
                         ScraperStore.Show.ID,                   // 9
                         ScraperStore.Show.COVER,                // 10
                         ScraperStore.Show.BACKDROP,             // 11
+                        ScraperStore.Show.TITLE_LANGUAGE,
+                        ScraperStore.Show.GENRE_IDS,
+                        ScraperStore.Show.ORIGINAL_LANGUAGE,
+                        ScraperStore.Show.ORIGINAL_TITLE,
+                        ScraperStore.Show.SPOKEN_LANGUAGES,
                 }, null, null, null);
         if (c != null && c.moveToFirst())
             showId = c.getLong(9);
@@ -1132,6 +1148,11 @@ public class TagsFactory {
                 showTags.setPlot(c.getString(4));
                 showTags.setOnlineId(c.getLong(5));
                 showTags.setImdbId(c.getString(6));
+                readOriginalShowMetadata(c, showTags);
+                int titleLanguage = c.getColumnIndex(ScraperStore.Show.TITLE_LANGUAGE);
+                if (titleLanguage >= 0) showTags.setTitleLanguage(c.getString(titleLanguage));
+                int genreIds = c.getColumnIndex(ScraperStore.Show.GENRE_IDS);
+                if (genreIds >= 0) showTags.setGenreIds(c.getString(genreIds));
                 posterId = c.getLong(7);
                 backdropId = c.getLong(8);
                 int coverIdx = c.getColumnIndex(ScraperStore.Show.COVER);

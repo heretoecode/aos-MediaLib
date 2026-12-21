@@ -1113,6 +1113,7 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
                         // Process in windowed batches using keyset pagination (_ID > lastSeenId)
                         // to avoid CursorWindow overflow and ensure stable pagination
                         // even when rows are modified during iteration
+                        ShowScraper4 batchShowScraper = null;
                         long lastSeenId = -1;
                         boolean hasMoreRows = true;
                         while (hasMoreRows && isEnable(AutoScrapeService.this) &&
@@ -1365,7 +1366,13 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
                                         SearchResult searchResult =
                                             new SearchResult(SearchResult.tvshow, title, (int)videoID);
                                         searchResult.setFile(fileUri);
-                                        searchResult.setScraper(new ShowScraper4(AutoScrapeService.this));
+                                        if (shouldRescrapAll && batchShowScraper == null)
+                                        {
+                                            batchShowScraper = new ShowScraper4(AutoScrapeService.this);
+                                            batchShowScraper.beginMetadataRefreshPass();
+                                        }
+                                        searchResult.setScraper(batchShowScraper != null ? batchShowScraper
+                                                                : new ShowScraper4(AutoScrapeService.this));
                                         searchResult.setOriginalTitle(showTitle == null ? title : showTitle);
                                         searchResult.setLanguage(Scraper.getLanguage(AutoScrapeService.this));
                                         Bundle searchExtra = new Bundle();
@@ -1614,7 +1621,8 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
                         {
                             restartOnNextRound = true;
                         }
-                        else if (persistenceRetryRound || scrapStatusParam == PARAM_SCRAPED_NOT_FOUND ||
+                        else if (numberOfRows == 0 || persistenceRetryRound ||
+                                 scrapStatusParam == PARAM_SCRAPED_NOT_FOUND ||
                                  scrapStatusParam == PARAM_NOT_SCRAPED_AND_RETRY)
                         {
                             restartOnNextRound = false;

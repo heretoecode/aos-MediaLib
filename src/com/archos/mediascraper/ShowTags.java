@@ -45,6 +45,7 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
@@ -86,7 +87,7 @@ public class ShowTags extends VideoTags {
     @Override
     public void setCover(File file) {
         if (file == null) return;
-        if (getPosters() == null) {
+        if (getPosters() == null || getPosters().isEmpty()) {
             setPosters(ScraperImage.fromExistingCover(file.getPath(), Type.SHOW_POSTER).asList());
         }
     }
@@ -167,8 +168,27 @@ public class ShowTags extends VideoTags {
     boolean updateBackdrop = false;
     boolean postersChanged = false;
     boolean backdropsChanged = false;
+    private long storedPosterId;
+    private long storedBackdropId;
     long showId = -1;
     String newCover, newBackdrop;
+
+    public void mergeSeriesDescriptionAndArtwork(String plot, List<ScraperImage> posters, List<ScraperImage> backdrops) {
+        if (plot != null && !plot.trim().isEmpty()) setPlot(plot);
+        setPosters(appendNewImages(getPosters(), posters));
+        setBackdrops(appendNewImages(getBackdrops(), backdrops));
+    }
+
+    private static List<ScraperImage> appendNewImages(List<ScraperImage> stored, List<ScraperImage> fetched) {
+        // TagsFactory puts the selected image first. Keep that order, including local artwork.
+        List<ScraperImage> merged = new ArrayList<>(safeList(stored));
+        HashSet<String> knownFiles = new HashSet<>();
+        for (ScraperImage image : merged) knownFiles.add(image.getLargeFile());
+        for (ScraperImage image : safeList(fetched)) {
+            if (knownFiles.add(image.getLargeFile())) merged.add(image);
+        }
+        return merged;
+    }
 
     /** Prepare a new canonical parent with no receiving pin or existing provider/name owner. */
     public OwnedCanonicalBatch prepareNewRestore(long videoId,long fileType,long fileMetadataId,long metadataId,String canonicalName) {
@@ -289,9 +309,10 @@ public class ShowTags extends VideoTags {
             values.put(ScraperStore.Show.PREMIERED, mPremiered == null ? null : Long.valueOf(mPremiered.getTime()));
             values.put(ScraperStore.Show.RATING, Float.valueOf(mRating));
             values.put(ScraperStore.Show.PLOT, mPlot);
-            values.put(ScraperStore.Show.ORIGINAL_LANGUAGE, mOriginalLanguage);
-            values.put(ScraperStore.Show.ORIGINAL_TITLE, mOriginalTitle);
-            values.put(ScraperStore.Show.SPOKEN_LANGUAGES, mSpokenLanguages);
+            // NOVA 463b52c: an episode save that doesn't know the show's original language keeps the stored one.
+            if (!"und".equals(mOriginalLanguage)) values.put(ScraperStore.Show.ORIGINAL_LANGUAGE, mOriginalLanguage);
+            if (!mOriginalTitle.isEmpty()) values.put(ScraperStore.Show.ORIGINAL_TITLE, mOriginalTitle);
+            if (!mSpokenLanguages.isEmpty()) values.put(ScraperStore.Show.SPOKEN_LANGUAGES, mSpokenLanguages);
             values.put(ScraperStore.Show.TITLE_LANGUAGE, mTitleLanguage);
             values.put(ScraperStore.Show.SORT_NAME, com.archos.mediascraper.preprocess.SortTitleUtils.extractSortTitle(finalTitle, mTitleLanguage));
 
@@ -413,17 +434,17 @@ public class ShowTags extends VideoTags {
         }
 
         ContentValues backRef = null;
-        if (posterId != -1) {
+        if (posterId != -1 && (!showFound || (updateCover && storedPosterId <= 0))) {
             backRef = new ContentValues();
             backRef.put(ScraperStore.Show.POSTER_ID, Integer.valueOf(posterId));
         }
-        if (backdropId != -1) {
+        if (backdropId != -1 && (!showFound || (updateBackdrop && storedBackdropId <= 0))) {
             if (backRef == null) backRef = new ContentValues();
             backRef.put(ScraperStore.Show.BACKDROP_ID, Integer.valueOf(backdropId));
         }
 
         // set a default poster id if there was none
-        if (!showFound && backRef != null) {
+        if (backRef != null) {
             if (log.isDebugEnabled()) log.debug("Updating poster/backdrop id.");
             allOperations.add(
                     ContentProviderOperation.newUpdate(ScraperStore.Show.URI.BASE)
@@ -735,6 +756,8 @@ public class ShowTags extends VideoTags {
                 String storedBD = cursor.getString(4);
                 String storedImdb = cursor.getString(5);
                 long storedOnlineId = cursor.getLong(6);
+                storedPosterId = cursor.getLong(7);
+                storedBackdropId = cursor.getLong(8);
                 String storedPlot = cursor.getString(9);
                 String storedOriginalLanguage = cursor.getString(10);
                 String storedOriginalTitle = cursor.getString(11);
@@ -765,7 +788,7 @@ public class ShowTags extends VideoTags {
                                 newStringIsBetter(storedImdb, mImdbId) ||
                                 newLongIsBetter(storedOnlineId, mOnlineId) ||
                                 newStringIsBetter(storedPlot, mPlot) ||
-                                newStringIsBetter(storedOriginalLanguage, mOriginalLanguage) ||
+                                (!"und".equals(mOriginalLanguage) && newStringIsBetter(storedOriginalLanguage, mOriginalLanguage)) ||
                                 newStringIsBetter(storedOriginalTitle, mOriginalTitle) ||
                                 newStringIsBetter(storedSpokenLanguages, mSpokenLanguages) ||
                                 newStringIsBetter(storedTitleLanguage, mTitleLanguage);
