@@ -1188,9 +1188,14 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
             log.error("doScan: caught Exception failed to get MetaFile for {}", what, e);
         }
         ScanIoScope.checkpoint();
+        // NOVA (1 Dec): a missing SMB folder can resolve to a handle with neither file type set; it is not reached,
+        // so nothing under it is reconciled (its titles are kept).
+        boolean targetResolved = f != null && (f.isDirectory() || f.isFile());
         if (f == null)
             ScanFailure.record("root_resolution", new java.io.IOException("Source did not resolve"));
-        if (f != null)
+        else if (!targetResolved)
+            ScanFailure.record("root_resolution", new java.io.IOException("Source is neither a folder nor a file"));
+        if (targetResolved)
         {
             mCurrentRootUri = f.getUri().toString();
             if (log.isDebugEnabled())
@@ -1403,7 +1408,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         }
 
         // resolved successfully when the target was reachable and no database error occurred
-        return new ScanResult((f != null) && !scanHadDbError, scanHadDbError);
+        return new ScanResult(targetResolved && !scanHadDbError, scanHadDbError);
     }
 
     public static String[] formatNotificationBody(String rootUriStr, String currentPathStr)
