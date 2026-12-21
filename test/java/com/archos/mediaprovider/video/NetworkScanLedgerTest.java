@@ -251,6 +251,12 @@ public class NetworkScanLedgerTest {
                 writes.incrementAndGet();
                 return new ScanResult(true, false);
             }
+
+            // The service has no Android context here; the scan lock needs a real folder, or the worker fails
+            // before it reaches the provider gate and the test's outcome depends on timing.
+            @Override public java.io.File getFilesDir() {
+                return org.robolectric.RuntimeEnvironment.getApplication().getFilesDir();
+            }
         };
         field(NetworkScannerServiceVideo.class, "mHandler").set(service, new Handler(Looper.getMainLooper()));
         ExecutorService executor = (ExecutorService) field(NetworkScannerServiceVideo.class, "mScanExecutor").get(service);
