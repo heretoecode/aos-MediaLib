@@ -31,6 +31,7 @@ import com.archos.medialib.R;
 import com.archos.mediaprovider.video.VideoStore;
 import com.archos.mediascraper.AutoScrapeService;
 import com.uwetrottmann.trakt5.TraktV2;
+import com.uwetrottmann.trakt5.TraktV2Authenticator;
 import com.uwetrottmann.trakt5.entities.AccessToken;
 import com.uwetrottmann.trakt5.entities.BaseMovie;
 import com.uwetrottmann.trakt5.entities.BaseShow;
@@ -83,7 +84,20 @@ public class Trakt {
     public static final String TRAKT_ISSUE_REFRESH_TOKEN = "TRAKT_ISSUE_REFRESH_TOKEN";
     private static String API_KEY;
     private static String API_SECRET;
-    public static final int SCROBBLE_THRESHOLD = 90;
+    /** Legacy public API for callers with percentage-only progress. */
+    public static final int SCROBBLE_THRESHOLD = com.archos.mediacenter.utils.videodb.PlaybackWatched.FALLBACK_PERCENT;
+    private static final String KEY_PLAYBACK_ACCOUNT = "trakt_playback_account";
+
+    /** Identifies one explicit link across token refresh and process death. */
+    public static synchronized String playbackAccount(SharedPreferences prefs) {
+        if (getAccessTokenFromPreferences(prefs) == null) return null;
+        String account = prefs.getString(KEY_PLAYBACK_ACCOUNT, null);
+        if (account == null) {
+            account = java.util.UUID.randomUUID().toString();
+            prefs.edit().putString(KEY_PLAYBACK_ACCOUNT, account).apply();
+        }
+        return account;
+    }
     /** Minimum progress percentage to record as a Trakt resume point: ignore accidental short plays. */
     public static final float RESUME_THRESHOLD_PERCENT = 1.0f;
     /** Minimum play duration in milliseconds to record as a Trakt resume point (30 seconds). */
@@ -135,7 +149,11 @@ public class Trakt {
 
     private Exception mLastExecException = null;
 
+    // Only an explicit login or credential removal changes the session. Routine rotation keeps it.
+    private static volatile long sLoginGeneration;
+
     static class MyTraktV2 extends TraktV2 {
+        final long loginGeneration = sLoginGeneration;
 
         public MyTraktV2(String apiKey) {
             super(apiKey);
@@ -148,6 +166,13 @@ public class Trakt {
         @Override
         protected void setOkHttpClientDefaults(OkHttpClient.Builder builder) {
             super.setOkHttpClientDefaults(builder);
+            // The library writes its in-memory tokens after refreshAccessToken() returns.
+            // Serialize that write with other refreshes on this client.
+            builder.authenticator((route, response) -> {
+                synchronized (this) {
+                    return TraktV2Authenticator.handleAuthenticate(response, this);
+                }
+            });
             if (log.isTraceEnabled()) {
                 HttpLoggingInterceptor logging = new HttpLoggingInterceptor();
                 logging.setLevel(HttpLoggingInterceptor.Level.BODY);
@@ -155,25 +180,38 @@ public class Trakt {
             }
         }
 
-        // trakt-java's TraktV2Authenticator refreshes expired tokens by itself on a 401 and keeps the rotated
-        // tokens in memory only: persist them, otherwise the next Trakt instance reloads the already used
-        // refresh token from preferences, Trakt rejects it and the user gets signed out.
         @Override
         public synchronized retrofit2.Response<AccessToken> refreshAccessToken(String refreshToken) throws IOException {
+            SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(ArchosUtils.getGlobalContext());
+            synchronized (Trakt.class) {
+                checkRefreshOwner(pref, refreshToken);
+            }
             retrofit2.Response<AccessToken> response = super.refreshAccessToken(refreshToken);
-            AccessToken body = response.body();
-            if (response.isSuccessful() && body != null) {
-                SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(ArchosUtils.getGlobalContext());
-                setAccessToken(pref, body.access_token);
-                setRefreshToken(pref, body.refresh_token);
-                accessToken(body.access_token);
-                refreshToken(body.refresh_token);
+            synchronized (Trakt.class) {
+                checkRefreshOwner(pref, refreshToken);
+                AccessToken body = response.body();
+                if (response.isSuccessful() && body != null) {
+                    accessToken(body.access_token);
+                    refreshToken(body.refresh_token);
+                    pref.edit().putString(KEY_TRAKT_ACCESS_TOKEN, body.access_token)
+                            .putString(KEY_TRAKT_REFRESH_TOKEN, body.refresh_token).apply();
+                }
             }
             return response;
         }
+
+        private void checkRefreshOwner(SharedPreferences pref, String refreshToken) throws SessionChangedException {
+            if (loginGeneration != sLoginGeneration || refreshToken == null
+                    || !refreshToken.equals(pref.getString(KEY_TRAKT_REFRESH_TOKEN, null))) {
+                throw new SessionChangedException();
+            }
+        }
     }
 
-    private static MyTraktV2 mTraktV2;
+    private static class SessionChangedException extends IOException {}
+
+    private static MyTraktV2 sSharedClient;
+    private final MyTraktV2 mTraktV2;
 
     public static void initApiKeys(Context context){
         API_KEY = context.getString(R.string.trakt_api_key);
@@ -272,25 +310,33 @@ public class Trakt {
         public void onResult(Result result);
     }
 
-    private static MyTraktV2 getTraktV2() {
-        if(mTraktV2 == null)
-            mTraktV2 = new MyTraktV2(API_KEY, API_SECRET, REDIRECT_URI);
-        return  mTraktV2;
+    private static synchronized MyTraktV2 getTraktV2() {
+        if (sSharedClient == null || sSharedClient.loginGeneration != sLoginGeneration) {
+            SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(ArchosUtils.getGlobalContext());
+            sSharedClient = new MyTraktV2(API_KEY, API_SECRET, REDIRECT_URI);
+            sSharedClient.accessToken(getAccessTokenFromPreferences(pref));
+            sSharedClient.refreshToken(pref.getString(KEY_TRAKT_REFRESH_TOKEN, null));
+        }
+        return sSharedClient;
     }
 
     public Trakt(Context context) {
-        mContext = context;
-        mTraktV2 = getTraktV2();
-        mTraktV2.accessToken(
-                getAccessTokenFromPreferences(
-                        PreferenceManager.getDefaultSharedPreferences(context)));
-        mTraktV2.refreshToken(
-                getRefreshTokenFromPreferences(
-                        PreferenceManager.getDefaultSharedPreferences(context)));
+        this(context, getTraktV2());
+    }
 
-        //test
-        //mTraktV2.setAccessToken("911cfb2e98258328fd95a12d593f6e72e5412cff3f4ce9772e2b3a7b8af121fd");
-        //setRefreshToken(PreferenceManager.getDefaultSharedPreferences(context),"");
+    Trakt(Context context, MyTraktV2 client) {
+        mContext = context;
+        mTraktV2 = client;
+    }
+
+    static synchronized Trakt currentLogin(Context context, Trakt previous) {
+        if (previous != null && previous.isCurrentLogin()) return previous;
+        SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(context);
+        return isTraktV2Enabled(context, pref) ? new Trakt(context) : null;
+    }
+
+    private boolean isCurrentLogin() {
+        return mTraktV2.loginGeneration == sLoginGeneration;
     }
 
     public void setListener(Listener listener) {
@@ -510,34 +556,111 @@ public class Trakt {
         return markAs(action, param, isShow, 0);
     }
 
-    public Result markAs(final String action, VideoDbInfo videoInfo) {
-        if (videoInfo.isScraped) {
-            if (videoInfo.isShow) {
-                SyncEpisode se = new SyncEpisode();
-                EpisodeIds ei = new EpisodeIds();
-                ei.tmdb = Integer.valueOf(videoInfo.scraperEpisodeId);
-                se.id(ei);
-                // note that lastTimePlayed should always be >0 since filtered before call to avoid syncing not viewed videos
-                if(videoInfo.lastTimePlayed>0) {
-                    se.watchedAt(OffsetDateTime.parse(getDateFormat(videoInfo.lastTimePlayed)));
-                }
-                SyncItems sitems = new SyncItems();
-                sitems.episodes(se);
+    // The durable queue owns retries. Keep the HTTP outcome local to this call, including
+    // bodyless success for DELETE and 409 conflicts that must not invalidate an account.
+    private <T> retrofit2.Response<T> executeWatchRequest(retrofit2.Call<T> call) throws IOException {
+        if (!isCurrentLogin()) throw new SessionChangedException();
+        retrofit2.Response<T> response = call.execute();
+        if (!isCurrentLogin()) throw new SessionChangedException();
+        return response;
+    }
 
-                return markAs(action, sitems, videoInfo.isShow);
-            } else {
-                SyncMovie sm = new SyncMovie();
-                MovieIds mi = new MovieIds();
-                mi.tmdb = Integer.valueOf(videoInfo.scraperMovieId);
-                if(videoInfo.lastTimePlayed>0)
-                    sm.watchedAt(OffsetDateTime.parse(getDateFormat(videoInfo.lastTimePlayed)));
-                sm.id(mi);
-                SyncItems sitems = new SyncItems();
-                sitems.movies(sm);
-                return markAs(action, sitems, videoInfo.isShow);
+    private static Status watchRequestStatus(retrofit2.Response<?> response) {
+        if (response.code() == 401) return Status.ERROR_AUTH;
+        if (response.code() == 423) return Status.ERROR_ACCOUNT_LOCKED;
+        return response.isSuccessful() && response.body() != null ? Status.SUCCESS : Status.ERROR;
+    }
+
+    /** Resolve an ambiguous history POST using the original watch time before retrying it. */
+    Result findPlaybackWatch(VideoDbInfo item) {
+        OffsetDateTime at = Instant.ofEpochSecond(item.lastTimePlayed).atOffset(ZoneOffset.UTC);
+        List<HistoryEntry> entries;
+        try {
+            retrofit2.Response<List<HistoryEntry>> response = executeWatchRequest(mTraktV2.sync().history(
+                    null, 100, null, at.minusSeconds(1), at.plusSeconds(1)));
+            Status status = watchRequestStatus(response);
+            if (status != Status.SUCCESS) return Result.get(status);
+            entries = response.body();
+        } catch (IOException e) {
+            return Result.get(e instanceof SessionChangedException ? Status.ERROR_AUTH : Status.ERROR_NETWORK);
+        }
+        String expected = item.isShow ? item.scraperEpisodeId : item.scraperMovieId;
+        for (HistoryEntry entry : entries) {
+            if (entry.watched_at == null || entry.watched_at.toEpochSecond() != item.lastTimePlayed) continue;
+            Integer id = null;
+            if (item.isShow && entry.episode != null && entry.episode.ids != null) id = entry.episode.ids.tmdb;
+            if (!item.isShow && entry.movie != null && entry.movie.ids != null) id = entry.movie.ids.tmdb;
+            if (id != null && expected.equals(id.toString())) {
+                return Result.get(Status.SUCCESS_ALREADY);
             }
+        }
+        return Result.getSuccess();
+    }
+
+    /** Only clear progress that predates this watch. A later rewatch keeps its own resume. */
+    Status clearWatchedPlayback(VideoDbInfo item) {
+        OffsetDateTime cutoff = Instant.ofEpochSecond(item.lastTimePlayed).atOffset(ZoneOffset.UTC);
+        try {
+            retrofit2.Response<List<PlaybackResponse>> response = executeWatchRequest(
+                    mTraktV2.sync().playback(null, cutoff, null, null));
+            Status status = watchRequestStatus(response);
+            if (status != Status.SUCCESS) return status;
+            for (PlaybackResponse entry : response.body()) {
+                if (entry.id == null || entry.paused_at == null || entry.paused_at.isAfter(cutoff)) continue;
+                Integer id = null;
+                if (item.isShow && entry.episode != null && entry.episode.ids != null) id = entry.episode.ids.tmdb;
+                if (!item.isShow && entry.movie != null && entry.movie.ids != null) id = entry.movie.ids.tmdb;
+                if (id == null || !id.toString().equals(item.isShow ? item.scraperEpisodeId : item.scraperMovieId)) continue;
+                retrofit2.Response<Void> removed = executeWatchRequest(mTraktV2.sync().removePlayback(entry.id));
+                if (!removed.isSuccessful() && removed.code() != 404) return watchRequestStatus(removed);
+            }
+        } catch (IOException e) {
+            return e instanceof SessionChangedException ? Status.ERROR_AUTH : Status.ERROR_NETWORK;
+        }
+        return Status.SUCCESS;
+    }
+
+    private SyncItems historyItem(VideoDbInfo info) {
+        SyncItems items = new SyncItems();
+        OffsetDateTime at = info.lastTimePlayed > 0
+                ? Instant.ofEpochSecond(info.lastTimePlayed).atOffset(ZoneOffset.UTC) : null;
+        if (info.isShow) {
+            SyncEpisode episode = new SyncEpisode();
+            EpisodeIds ids = new EpisodeIds();
+            ids.tmdb = Integer.valueOf(info.scraperEpisodeId);
+            episode.id(ids);
+            if (at != null) episode.watchedAt(at);
+            items.episodes(episode);
         } else {
-            return Result.getError();
+            SyncMovie movie = new SyncMovie();
+            MovieIds ids = new MovieIds();
+            ids.tmdb = Integer.valueOf(info.scraperMovieId);
+            movie.id(ids);
+            if (at != null) movie.watchedAt(at);
+            items.movies(movie);
+        }
+        return items;
+    }
+
+    public Result markAs(final String action, VideoDbInfo info) {
+        return info.isScraped ? markAs(action, historyItem(info), info.isShow) : Result.getError();
+    }
+
+    Result postPlaybackWatch(VideoDbInfo info) {
+        // A lost HTTP response can follow a successful POST. Only the durable queue retries,
+        // after checking history for the same title and original watch time.
+        try {
+            retrofit2.Response<SyncResponse> response = executeWatchRequest(
+                    mTraktV2.sync().addItemsToWatchedHistory(historyItem(info)));
+            Status status = watchRequestStatus(response);
+            if (status == Status.SUCCESS && response.body().not_found != null) {
+                com.uwetrottmann.trakt5.entities.SyncErrors missing = response.body().not_found;
+                if (missing.movies != null && !missing.movies.isEmpty()
+                        || missing.episodes != null && !missing.episodes.isEmpty()) return Result.getError();
+            }
+            return Result.get(status);
+        } catch (IOException e) {
+            return Result.get(e instanceof SessionChangedException ? Status.ERROR_AUTH : Status.ERROR_NETWORK);
         }
     }
 
@@ -667,55 +790,34 @@ public class Trakt {
         mWatchingSuccess = true;
         if (playbackResponse == null) {
             cleanWatching();
-            return handleRet(null, null, playbackResponse, ObjectType.NULL);
+            // Keep a 422 visible to callers: resending the same payload cannot succeed.
+            Exception rejected = isValidationError(mLastExecException) ? mLastExecException : null;
+            return handleRet(null, rejected, playbackResponse, ObjectType.NULL);
         }
         return handleRet(null, null, playbackResponse, ObjectType.PLAYBACK_RESPONSE);
     }
 
-    public static void setRefreshToken(SharedPreferences sharedPreferences, String refreshToken) {
-        Editor editor = sharedPreferences.edit();
-        if (log.isDebugEnabled()) log.debug("setRefreshToken: refresh token {}", refreshToken != null ? "updated" : "cleared");
-        if (refreshToken != null) {
-            editor.putString(KEY_TRAKT_REFRESH_TOKEN, refreshToken);
-        } else {
-            editor.remove(KEY_TRAKT_REFRESH_TOKEN);
-        }
-        editor.apply();
-    }
-
-    private String getRefreshTokenFromPreferences(SharedPreferences defaultSharedPreferences) {
-        return defaultSharedPreferences.getString(KEY_TRAKT_REFRESH_TOKEN,"");
-    }
-
     private boolean refreshAccessToken() {
-        if (log.isDebugEnabled()) log.debug("refreshAccessToken()");
         SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(mContext);
-        String refreshToken = getRefreshTokenFromPreferences(pref);
-        if(refreshToken==null|| refreshToken.isEmpty()){
-            Intent intent = new Intent(TRAKT_ISSUE_REFRESH_TOKEN);
-            intent.setPackage(ArchosUtils.getGlobalContext().getPackageName());
-            mContext.sendBroadcast(intent);
-        }
-        else {
+        synchronized (mTraktV2) {
+            String refreshToken = mTraktV2.refreshToken();
             try {
-                retrofit2.Response<AccessToken> token = mTraktV2.refreshAccessToken(refreshToken);
-                if (token.isSuccessful() && token.body() != null) {
-                    // new tokens already stored by MyTraktV2.refreshAccessToken
-                    return true;
-                } else {
-                    log.error("Failed refreshing token code={}, message={}", token.code(), token.message());
-                    // If refresh token is definitively invalid (400 Bad Request or 401 Unauthorized), clear it
-                    if (token.code() == 400 || token.code() == 401) {
-                        wipePreferences(pref, false);
-                    }
+                boolean rejected = false;
+                if (refreshToken != null && !refreshToken.isEmpty()) {
+                    retrofit2.Response<AccessToken> token = mTraktV2.refreshAccessToken(refreshToken);
+                    if (token.isSuccessful() && token.body() != null) return true;
+                    rejected = token.code() == 400 || token.code() == 401;
+                    log.error("Failed refreshing token code={}", token.code());
+                }
+                synchronized (Trakt.class) {
+                    if (!isCurrentLogin()) return false;
+                    if (rejected) wipePreferences(pref, false);
                     Intent intent = new Intent(TRAKT_ISSUE_REFRESH_TOKEN);
-                    intent.setPackage(ArchosUtils.getGlobalContext().getPackageName());
+                    intent.setPackage(mContext.getPackageName());
                     mContext.sendBroadcast(intent);
-                    return false;
                 }
             } catch (IOException ioe) {
-                log.error("getAccessToken: caught IOException {}", ioe);
-                return false;
+                log.debug("Trakt token refresh did not complete", ioe);
             }
         }
         return false;
@@ -747,6 +849,20 @@ public class Trakt {
     // get playback status from trakt: this covers only videos with progress/resume not watched!
     public Result getPlaybackStatus(int trial){
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(mContext);
+        return getPlaybackStatusForScan(TraktService.getResumeScanRevision(prefs));
+    }
+
+    Result getPlaybackStatusForScan(long scanRevision) {
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(mContext);
+        // A newly indexed file can match a bookmark older than the last remote pause.
+        if (scanRevision != prefs.getLong(TraktService.PREFERENCE_TRAKT_SYNCED_RESUME_SCAN, 0)) {
+            if (log.isDebugEnabled()) log.debug("getPlaybackStatus: library changed, fetching resume points without a start date");
+            List<PlaybackResponse> list = exec(mTraktV2.sync().playback(null, null, null, PLAYBACK_HISTORY_SIZE));
+            if (list == null)
+                return handleRet(null, mLastExecException != null ? mLastExecException : new Exception(), null, ObjectType.NULL);
+            return handleRet(null, null, list, ObjectType.MOVIES);
+        }
+
         long lastSyncUtcSeconds = prefs.getLong(TraktService.PREFERENCE_TRAKT_LAST_TIME_SYNC_TO_DB_PROGRESS, 1);
 
         // Skip sync if no resume point activity since last sync (use paused_at timestamps)
@@ -758,25 +874,6 @@ public class Trakt {
             if (log.isDebugEnabled()) log.debug("getPlaybackStatus: no resume point activity since last sync (lastActivityPaused={}, lastSync={}), skipping playback sync",
                     lastActivityPausedUtc, lastSyncUtcSeconds);
             return handleRet(null, null, new ArrayList<>(), ObjectType.MOVIES);
-        }
-
-        // Enhancement 2: Check if NEW CONTENT was indexed since last Trakt sync
-        // If yes, must do FULL sync because:
-        // - New movies exist locally that didn't exist when last sync happened
-        // - Other device may have already reported playback for those new movies
-        // - Incremental sync would miss them
-        long lastIndexedUtcSeconds = prefs.getLong(AutoScrapeService.PREFERENCE_LAST_TIME_VIDEO_SCRAPED_UTC, 0);
-        if (lastIndexedUtcSeconds > lastSyncUtcSeconds) {
-            if (log.isDebugEnabled()) log.debug("getPlaybackStatus: new content indexed since last sync (lastIndexed={}, lastSync={}), forcing FULL sync to catch new movie activity",
-                    lastIndexedUtcSeconds, lastSyncUtcSeconds);
-            List<PlaybackResponse> list = exec(mTraktV2.sync().playback(null, null, null, PLAYBACK_HISTORY_SIZE));
-            if (list == null) {
-                if (log.isDebugEnabled()) log.debug("getPlaybackStatus: no playback history");
-                return handleRet(null, mLastExecException != null ? mLastExecException : new Exception(), null, ObjectType.NULL);
-            } else {
-                if (log.isDebugEnabled()) log.debug("getPlaybackStatus: playback history size is {}", list.size());
-                return handleRet(null, null, list, ObjectType.MOVIES);
-            }
         }
 
         // Enhancement 3: Use incremental sync - no new content, safe to delta sync
@@ -915,7 +1012,9 @@ public class Trakt {
     public <T> T exec(retrofit2.Call<T> call, int remaining) {
         if (log.isDebugEnabled()) log.debug("exec: call, remaining trials={}", remaining);
         try {
+            if (!isCurrentLogin()) throw new AuthentificationError();
             retrofit2.Response<T> res = call.execute();
+            if (!isCurrentLogin()) throw new AuthentificationError();
             if (!res.isSuccessful()) {
                 log.error("exec request error code is {}", res.code(), new Throwable());
                     // TODO check this new retry case with 409
@@ -930,6 +1029,20 @@ public class Trakt {
                         } else {
                             throw new AuthentificationError();
                         }
+                    } else if (res.code() == 422) {
+                        // Retrying the same payload cannot fix a validation error.
+                        String errorBody = "<empty>";
+                        try {
+                            if (res.errorBody() != null) {
+                                errorBody = res.errorBody().string();
+                            }
+                        } catch (IOException ioe) {
+                            errorBody = "<unreadable: " + ioe + ">";
+                        }
+                        log.error("exec request error 422 (validation); url={}, body={}",
+                                res.raw().request().url(), errorBody);
+                        mLastExecException = new retrofit2.HttpException(res);
+                        return null;
                     } else if (res.code() == 404) {
                         log.error("exec request error: resource not found (404)");
                         return null; // Handle 404 error specifically
@@ -941,13 +1054,19 @@ public class Trakt {
                 }
             }
             return res.body();
+        } catch (SessionChangedException e) {
+            mLastExecException = new AuthentificationError();
+            return null;
         } catch(AuthentificationError e) {
             mLastExecException = e;
             return null;
         } catch(Exception e) {
             mLastExecException = e;
-            try { Thread.sleep(WAIT_BEFORE_NEXT_TRIAL); } catch (Exception a) {}
-            if(remaining == 0) {
+            if (remaining == 0) return null;
+            try {
+                Thread.sleep(WAIT_BEFORE_NEXT_TRIAL);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
                 return null;
             }
             return exec(call.clone(), remaining-1);
@@ -1116,14 +1235,39 @@ public class Trakt {
         editor.apply();
     }
 
-    public static void setAccessToken(SharedPreferences pref, String accessToken) {
-        Editor editor = pref.edit();
-        if (accessToken != null) {
-            editor.putString(KEY_TRAKT_ACCESS_TOKEN, accessToken);
-        } else {
-            editor.remove(KEY_TRAKT_ACCESS_TOKEN);
-        }
+    /** Legacy callers store login credentials separately. New callers use completeSignIn. */
+    @Deprecated
+    public static synchronized void setAccessToken(SharedPreferences pref, String token) {
+        sLoginGeneration++;
+        Editor editor = pref.edit().putString(KEY_TRAKT_ACCESS_TOKEN, token);
+        if (token == null) editor.remove(KEY_TRAKT_REFRESH_TOKEN);
         editor.apply();
+    }
+
+    @Deprecated
+    public static synchronized void setRefreshToken(SharedPreferences pref, String token) {
+        sLoginGeneration++;
+        pref.edit().putString(KEY_TRAKT_REFRESH_TOKEN, token).apply();
+    }
+
+    /** Complete an explicit OAuth login. Replacing an existing link starts a fresh sync. */
+    public static synchronized void completeSignIn(Context context, accessToken token) {
+        SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(context);
+        Editor editor = pref.edit();
+        boolean replacingLogin = getAccessTokenFromPreferences(pref) != null;
+        if (replacingLogin) {
+            clearTraktSyncState(editor);
+            editor.remove(TraktService.PREFERENCE_TRAKT_FIRST_SYNC_DONE);
+            new TraktService.Client(context, null, false).wipe();
+        }
+        sLoginGeneration++;
+        editor.putString(KEY_PLAYBACK_ACCOUNT, java.util.UUID.randomUUID().toString());
+        editor.putString(KEY_TRAKT_ACCESS_TOKEN, token.access_token)
+                .putString(KEY_TRAKT_REFRESH_TOKEN, token.refresh_token)
+                .putBoolean(KEY_TRAKT_ACCOUNT_LOCKED, false)
+                .putBoolean(KEY_TRAKT_SYNC_COLLECTION, false)
+                .apply();
+        if (replacingLogin) new TraktService.Client(context, null, false).sync(0);
     }
 
     public static String getAccessTokenFromPreferences(SharedPreferences pref) {
@@ -1204,9 +1348,10 @@ public class Trakt {
      * Disables Trakt by clearing all authentication tokens and marking account as locked.
      * User must re-authenticate to enable Trakt again.
      */
-    public static void disableTraktOnAccountLock(Context context, SharedPreferences preferences) {
+    public static synchronized void disableTraktOnAccountLock(Context context, SharedPreferences preferences) {
         log.warn("disableTraktOnAccountLock: Disabling Trakt due to account lock (423)");
         Editor editor = preferences.edit();
+        sLoginGeneration++;
         // Clear authentication tokens
         editor.remove(KEY_TRAKT_ACCESS_TOKEN);
         editor.remove(KEY_TRAKT_REFRESH_TOKEN);
@@ -1225,6 +1370,7 @@ public class Trakt {
         editor.remove(KEY_TRAKT_SYNC_RESUME);
         editor.remove(TraktService.PREFERENCE_TRAKT_LAST_TIME_SYNC_TO_DB_WATCHED);
         editor.remove(TraktService.PREFERENCE_TRAKT_LAST_TIME_SYNC_TO_DB_PROGRESS);
+        editor.remove(TraktService.PREFERENCE_TRAKT_SYNCED_RESUME_SCAN);
         editor.remove(TraktService.PREFERENCE_TRAKT_LAST_TIME_SYNC_WATCHED);
         editor.remove(TraktService.PREFERENCE_TRAKT_LAST_TIME_SYNC_PROGRESS);
         editor.remove(TraktService.PREFERENCE_TRAKT_LAST_ACTIVITY);
@@ -1274,13 +1420,15 @@ public class Trakt {
         return preferences.getBoolean(KEY_TRAKT_SYNC_COLLECTION, false);
     }
 
-    public static void wipePreferences(SharedPreferences pref, boolean userChanged) {
+    public static synchronized void wipePreferences(SharedPreferences pref, boolean userChanged) {
         Editor editor = pref.edit();
         if (!userChanged) {
+            sLoginGeneration++;
             editor.remove(Trakt.KEY_TRAKT_USER);
             editor.remove(Trakt.KEY_TRAKT_SHA1);
             editor.remove(Trakt.KEY_TRAKT_LIVE_SCROBBLING);
             editor.remove(Trakt.KEY_TRAKT_SYNC_COLLECTION);
+            editor.remove(KEY_PLAYBACK_ACCOUNT);
             editor.remove(Trakt.KEY_TRAKT_ACCESS_TOKEN);
             editor.remove(Trakt.KEY_TRAKT_REFRESH_TOKEN);
         }
@@ -1288,6 +1436,15 @@ public class Trakt {
             clearTraktSyncState(editor);
         }
         editor.apply();
+    }
+
+    /** Whether Trakt rejected the request payload (HTTP 422), which a retry cannot fix. */
+    public static boolean isValidationError(Result result) {
+        return result != null && isValidationError(result.obj);
+    }
+
+    private static boolean isValidationError(Object error) {
+        return error instanceof retrofit2.HttpException && ((retrofit2.HttpException) error).code() == 422;
     }
 
     public static boolean shouldMarkAsSeen(float progress) {

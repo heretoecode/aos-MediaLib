@@ -1016,6 +1016,7 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
             boolean notScraped;
             boolean noScrapeError;
             int totalNumberOfFilesScraped = 0;
+            boolean savedMetadata = false;
 
             public void run()
             {
@@ -1267,6 +1268,7 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
                                             else
                                             {
                                                 nfoPersisted = true;
+                                                savedMetadata = true;
                                             }
                                         }
                                         else
@@ -1483,7 +1485,7 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
                                             // result exists thus scraped and no error for now
                                             notScraped = false;
                                             sNumberOfFilesScraped++;
-                                            totalNumberOfFilesScraped++;
+                                            savedMetadata = true;
                                             noScrapeError = true;
                                             if (log.isTraceEnabled() && result.tag.getTitle() != null)
                                                 log.trace("startScraping: info {}", result.tag.getTitle());
@@ -1656,18 +1658,6 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
                         }
                     });
 
-                    //Trakt Stuff
-                    if (totalNumberOfFilesScraped > 0)
-                    {
-                        // Save the last scraped timestamp in UTC seconds
-                        long utcSeconds = System.currentTimeMillis() / 1000L;
-                        PreferenceManager.getDefaultSharedPreferences(AutoScrapeService.this)
-                            .edit()
-                            .putLong(PREFERENCE_LAST_TIME_VIDEO_SCRAPED_UTC, utcSeconds)
-                            .apply();
-                        TraktService.onNewVideo(
-                            AutoScrapeService.this); // should be done only at the end to not resync in loop
-                    }
                 }
                 finally
                 {
@@ -1701,6 +1691,15 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
                         LoaderUtils.setBulkScrapeInProgress(false);
                         LoaderUtils.clearPostScanScrapePending(AutoScrapeService.this);
 
+                        // NOVA b8cdc4a: earlier saves still need a Trakt sync if a later round is empty or interrupted.
+                        if (savedMetadata)
+                        {
+                            PreferenceManager.getDefaultSharedPreferences(AutoScrapeService.this)
+                                .edit()
+                                .putLong(PREFERENCE_LAST_TIME_VIDEO_SCRAPED_UTC, System.currentTimeMillis() / 1000L)
+                                .apply();
+                            TraktService.onNewVideo(AutoScrapeService.this);
+                        }
                         // Notify UI that scraping is complete so boxes can be refreshed
                         Intent intent = new Intent(ArchosMediaIntent.ACTION_VIDEO_SCANNER_SCAN_FINISHED, null);
                         intent.setPackage(ArchosUtils.getGlobalContext().getPackageName());

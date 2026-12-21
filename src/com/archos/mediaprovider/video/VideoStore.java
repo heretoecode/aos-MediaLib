@@ -92,13 +92,9 @@ public final class VideoStore {
         //first check if video is hidden
         if(reIndex) { // reIndex is specifically asked
             // this part handles the insertion into the VideoStore or MediaStore if the video is not known
-            Uri tmp = uri;
-            if ("file".equals(tmp.getScheme())) {
-                // remove file from uri thus tmp is a path (uri still starting with file://)
-                tmp = Uri.parse(uri.toString().substring("file://".length()));
-            }
+            String mediaDbPath = FileUtils.getMediaDbPath(uri);
             String whereR = VideoStore.MediaColumns.DATA + " = ?";
-            String[] whereRArgs = { tmp.toString() };
+            String[] whereRArgs = { mediaDbPath };
 
             Cursor cursor = context.getContentResolver().query(VideoStore.Video.Media.EXTERNAL_CONTENT_URI,
                     new String[] { VideoStore.MediaColumns.DATA }, whereR, whereRArgs, null);
@@ -142,12 +138,12 @@ public final class VideoStore {
                     // Do not try to insert in MediaStore non local files otherwise it crashes on Android>=P
                     if ("file".equals(uri.getScheme())) {
                         if (DBG) Log.d(TAG,"requestIndexing: file is local, add it to cvR for insertion in MediaStore");
-                        cvR.put(col, tmp.toString());
+                        cvR.put(col, mediaDbPath);
                     } else {
                         if (DBG) Log.d(TAG,"requestIndexing: file not local, do not try to add it to cvR for insertion in MediaStore");
                     }
                     // in any case add the file to MediaStore since not present
-                    if (DBG) Log.d(TAG,"requestIndexing: tmp.toString()=" + tmp.toString() + ",inserting in MediaStore cvR" + cvR);
+                    if (DBG) Log.d(TAG,"requestIndexing: mediaDbPath=" + mediaDbPath + ",inserting in MediaStore cvR" + cvR);
                     try {
                         context.getContentResolver().insert(MediaStore.Files.getContentUri("external"), cvR);
                     } catch (IllegalArgumentException e) {
@@ -1037,6 +1033,12 @@ public final class VideoStore {
              */
             
             public static final String ARCHOS_TRAKT_RESUME = "Archos_traktResume";
+            public static final String PROVIDER_CREDITS_MS = "provider_credits_ms";
+            public static final String PROVIDER_DURATION_MS = "provider_duration_ms";
+            public static final String CREDITS_START_MS = "credits_start_ms";
+            public static final String WATCH_SESSION = "watch_session";
+            public static final String WATCH_REVISION = "watch_revision";
+            public static final String RESUME_ACCOUNT = "resume_account";
             
             /**
              * Private archos flag to store if video is 3D, and which type if it is.

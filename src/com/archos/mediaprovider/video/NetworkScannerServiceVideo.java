@@ -14,6 +14,7 @@
 
 package com.archos.mediaprovider.video;
 
+import com.archos.filecorelibrary.NetworkHost;
 import com.archos.filecorelibrary.webdav.ScanIoScope;
 import java.util.concurrent.TimeUnit;
 
@@ -785,31 +786,20 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         return false;
     }
 
-    private static boolean sameNetworkEndpoint(Uri first, Uri second)
-    {
-        if (first == null || second == null || first.getScheme() == null || second.getScheme() == null ||
-            first.getHost() == null || second.getHost() == null)
-            return false;
-        return first.getScheme().equalsIgnoreCase(second.getScheme()) &&
-            first.getHost().equalsIgnoreCase(second.getHost()) && effectivePort(first) == effectivePort(second);
+    static boolean sameNetworkEndpoint(Uri first, Uri second) {
+        if (first == null || second == null || first.getScheme() == null
+                || second.getScheme() == null) return false;
+        // Parsed authority: Uri.getHost() truncates IPv6 literals on API 23
+        String firstHost = NetworkHost.host(first);
+        String secondHost = NetworkHost.host(second);
+        if (firstHost == null || secondHost == null) return false;
+        return first.getScheme().equalsIgnoreCase(second.getScheme())
+                && NetworkHost.sameHost(firstHost, secondHost)
+                && effectivePort(first) == effectivePort(second);
     }
 
-    private static int effectivePort(Uri uri)
-    {
-        if (uri.getPort() != -1)
-            return uri.getPort();
-        String scheme = uri.getScheme();
-        if ("smb".equalsIgnoreCase(scheme))
-            return 445;
-        if ("ftp".equalsIgnoreCase(scheme))
-            return 21;
-        if ("sftp".equalsIgnoreCase(scheme))
-            return 22;
-        if ("http".equalsIgnoreCase(scheme))
-            return 80;
-        if ("https".equalsIgnoreCase(scheme))
-            return 443;
-        return -1;
+    private static int effectivePort(Uri uri) {
+        return NetworkHost.effectivePort(uri.getScheme(), NetworkHost.port(uri));
     }
 
     private static RemovalSelection buildRemovalSelection(Uri removedRoot, List<Uri> remainingRoots)
@@ -924,8 +914,9 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         }
     }
     private static int mFoundFiles = 0;
-    private static final String IN_FOLDER_SELECT =
-        "(" + MediaColumns.DATA + " LIKE ?||'%' OR " + MediaColumns.DATA + " LIKE ?||'%')";
+    private static final String IN_FOLDER_SELECT = "(" + MediaColumns.DATA + " LIKE (?||'%') ESCAPE '\\' OR "
+            + MediaColumns.DATA + " LIKE (?||'%') ESCAPE '\\' OR "
+            + MediaColumns.DATA + " LIKE (?||'%') ESCAPE '\\')";
     private int previewAdded, previewUpdated;
     private int previewRemoved = -1;
     private Uri previewRoot;
@@ -1007,6 +998,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
     }
 
     private static final String SELECT_ID = BaseColumns._ID + "=?";
+
     /** scans files into our db */
     void doScan(Uri what, long batchId)
     {
@@ -1250,9 +1242,13 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                 // query database for all files we have already in that directory
                 // also match paths that an earlier release stored percent-encoded (spaces/brackets)
                 // so those rows are reconciled instead of being duplicated
-                String[] selectionArgs = new String[] {path, FileUtils.encodeUri(Uri.parse(path)).toString()};
-                Cursor prescan = cr.query(VideoStoreInternal.FILES_SCANNED, PrescanItem.PROJECTION, IN_FOLDER_SELECT,
-                                          selectionArgs, null);
+                String encodedPath = FileUtils.encodeUri(Uri.parse(path)).toString();
+                String decodedDirPath = FileUtils.decodeUri(Uri.parse(path));
+                String[] selectionArgs = new String[]{
+                        escapeLike(path),
+                        escapeLike(encodedPath),
+                        escapeLike(decodedDirPath)};
+                Cursor prescan = cr.query(VideoStoreInternal.FILES_SCANNED, PrescanItem.PROJECTION, IN_FOLDER_SELECT, selectionArgs, null);
                 // hashmap to contain all knows files + data, keyed by path
                 HashMap<String, PrescanItem> prescanItemsMap =
                     new HashMap<String, NetworkScannerServiceVideo.PrescanItem>();
@@ -2286,7 +2282,8 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
 
             }
             else*/
-            return uri.getScheme() + "://" + uri.getHost() + (uri.getPort() != -1 ? ":" + uri.getPort() : "");
+                return uri.getScheme()+"://"+NetworkHost.uriHost(uri)+(NetworkHost.port(uri)!=-1?":"+NetworkHost.port(uri):"");
+
         }
         // this should not happen but we need to return some identifier
         // results in "/mnt/network/smb" considered the smb server.

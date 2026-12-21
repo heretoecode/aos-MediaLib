@@ -79,8 +79,18 @@ public enum ShortcutDbAdapter
         return mDb != null && mDb.isOpen();
     }
 
-    public boolean isHimselfOrAncestorShortcut(Context context, String path)
-    {
+    private static void addPathCandidates(List<String> paths, String path) {
+        if (path == null) return;
+        if (!paths.contains(path)) paths.add(path);
+        String decodedPath = FileUtils.decodeUri(Uri.parse(path));
+        if (decodedPath != null && !paths.contains(decodedPath)) paths.add(decodedPath);
+    }
+
+    private static Uri parseScanPath(String path) {
+        return Uri.parse(FileUtils.escapeInvalidPercentEncoding(path));
+    }
+
+    public boolean isHimselfOrAncestorShortcut(Context context, String path) {
         open(context);
         Uri uri = Uri.parse(path);
         List<String> uriToCheck = new ArrayList<>(); // every ancestors
@@ -89,9 +99,9 @@ public enum ShortcutDbAdapter
                (uri.getHost() != null && !uri.getHost().isEmpty() || uri.getPath() != null && !uri.getPath().isEmpty()))
         { // while we have something like scheme://host/path or scheme://host or scheme://path
             String uriString = uri.toString();
-            uriToCheck.add(uriString);
-            if (uriString.endsWith("/")) //also removing last "/"
-                uriToCheck.add(uriString.substring(0, uriString.length() - 1));
+            addPathCandidates(uriToCheck, uriString);
+            if(uriString.endsWith("/")) //also removing last "/"
+                addPathCandidates(uriToCheck, uriString.substring(0, uriString.length() - 1));
             uri = FileUtils.getParentUrl(uri);
         }
         if (!uriToCheck.isEmpty())
@@ -269,8 +279,7 @@ public enum ShortcutDbAdapter
                 while (c.moveToNext())
                 {
                     String path = c.getString(c.getColumnIndexOrThrow(KEY_PATH));
-                    if (path != null)
-                        uris.add(Uri.parse(path));
+                    if (path != null) uris.add(parseScanPath(path));
                 }
             }
             finally
@@ -303,8 +312,7 @@ public enum ShortcutDbAdapter
                 while (c.moveToNext())
                 {
                     String path = c.getString(c.getColumnIndexOrThrow(KEY_PATH));
-                    if (path != null)
-                        uris.add(Uri.parse(path));
+                    if (path != null) uris.add(parseScanPath(path));
                 }
             }
             finally
@@ -373,14 +381,37 @@ public enum ShortcutDbAdapter
         return success;
     }
 
+    public boolean deleteShortcut(Context context, long id, String expectedUri)
+    {
+        try (DatabaseHelper helper = new DatabaseHelper(context))
+        {
+            return helper.getWritableDatabase().delete(mDatabaseTable, KEY_ROWID + "=? AND " + KEY_PATH + "=?",
+                new String[] {Long.toString(id), expectedUri}) == 1;
+        }
+    }
+
     /**
      * NEW 2015: better have direct access to the DB
      * @return the (first) shortcut ID if this path is in the shortcut database
      */
-    public long isShortcut(Context context, String path)
-    {
+    public long isShortcut(Context context, String path) {
+        if (path == null) return -1;
+        List<String> paths = new ArrayList<>();
+        addPathCandidates(paths, path);
+        StringBuilder selection = new StringBuilder(KEY_PATH).append(" IN (");
+        for (int i = 0; i < paths.size(); i++) {
+            if (i > 0) selection.append(", ");
+            selection.append("?");
+        }
+        selection.append(")");
         open(context);
-        Cursor c = mDb.query(mDatabaseTable, SHORTCUT_COLS, KEY_PATH + " = ?", new String[] {path}, null, null, null);
+        Cursor c = mDb.query(mDatabaseTable,
+                SHORTCUT_COLS,
+                selection.toString(),
+                paths.toArray(new String[0]),
+                null,
+                null,
+                null);
         c.moveToFirst();
         long id = -1;
         if (c.getCount() > 0)
@@ -392,23 +423,29 @@ public enum ShortcutDbAdapter
         return id;
     }
 
-    /** Worker-only compare-and-delete used after the undo window. No network/file delete is involved. */
-    public boolean deleteShortcut(Context context, long id, String expectedUri)
-    {
-        try (DatabaseHelper helper = new DatabaseHelper(context))
-        {
-            return helper.getWritableDatabase().delete(mDatabaseTable, KEY_ROWID + "=? AND " + KEY_PATH + "=?",
-                new String[] {Long.toString(id), expectedUri}) == 1;
+    public boolean deleteShortcut(Context context, String uri) {
+        if (uri == null) return false;
+        List<String> paths = new ArrayList<>();
+        addPathCandidates(paths, uri);
+        StringBuilder selection = new StringBuilder();
+        selection.append(KEY_PATH).append(" IN (");
+        for (int i = 0; i < paths.size(); i++) {
+            if (i > 0) selection.append(", ");
+            selection.append("?");
         }
-    }
-
-    public boolean deleteShortcut(Context context, String uri)
-    {
-        // Delete the shortcut stored in the provided row
-        boolean ret;
-        String[] where = {uri, uri};
+        selection.append(") OR ").append(KEY_IPPATH).append(" IN (");
+        for (int i = 0; i < paths.size(); i++) {
+            if (i > 0) selection.append(", ");
+            selection.append("?");
+        }
+        selection.append(")");
+        String[] where = new String[paths.size() * 2];
+        for (int i = 0; i < paths.size(); i++) {
+            where[i] = paths.get(i);
+            where[paths.size() + i] = paths.get(i);
+        }
         open(context);
-        ret = mDb.delete(mDatabaseTable, KEY_PATH + " = ? OR " + KEY_IPPATH + " = ?", where) > 0;
+        boolean ret = mDb.delete(mDatabaseTable, selection.toString(), where) > 0;
         close();
         return ret;
     }

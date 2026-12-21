@@ -15,6 +15,7 @@
 package com.archos.mediaprovider.video;
 
 import com.archos.filecorelibrary.MetaFile2;
+import com.archos.filecorelibrary.RawLister;
 import com.archos.filecorelibrary.AuthenticationException;
 import com.jcraft.jsch.JSchException;
 import com.jcraft.jsch.SftpException;
@@ -100,7 +101,13 @@ public class FileVisitor
                 {
                     try
                     {
-                        List<MetaFile2> files = file.getRawListerInstance().getFileList();
+                        RawLister lister = file.getRawListerInstance();
+                        List<MetaFile2> files = lister.getFileList();
+                        if (log.isDebugEnabled())
+                        {
+                            log.debug("Directory listing for {} via {}: entries={}", file.getUri().getEncodedPath(),
+                                      lister.getClass().getSimpleName(), files == null ? "null" : files.size());
+                        }
                         if (files != null)
                         {
                             if (listener.onFilesList(files))

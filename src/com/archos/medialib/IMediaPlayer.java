@@ -204,6 +204,8 @@ public interface IMediaPlayer {
     public static final int MEDIA_INFO_AUDIO_TRACK_FAILED = 10002;
     public static final int MEDIA_INFO_SUBTITLE_TRACK_APPLIED = 10003;
     public static final int MEDIA_INFO_SUBTITLE_TRACK_FAILED = 10004;
+    /** Opened output: 0 for PCM, 1 for direct passthrough, or the positive delay limit in ms for AC3 recoding. */
+    public static final int MEDIA_INFO_AUDIO_OUTPUT_COMPRESSED = 10005;
 
     // avos specific error
 

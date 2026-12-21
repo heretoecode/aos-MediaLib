@@ -47,7 +47,7 @@ public class VideoOpenHelper extends SQLiteOpenHelper {
     // that is what onCreate creates
     private static final int DATABASE_CREATE_VERSION = 36; // initial version for v1.0 of nova (archos was 10)
     // that is the current version
-    private static final int DATABASE_VERSION = 64;
+    private static final int DATABASE_VERSION = 65;
     private static final String DATABASE_NAME = "media-v64.db";
 
     // (Integer.MAX_VALUE / 2) rounded to human readable form
@@ -1769,6 +1769,81 @@ public class VideoOpenHelper extends SQLiteOpenHelper {
         ensureGenreIdExtension(db);
         ensurePersonalVideoExtension(db);
         ensurePhysicalOwnershipExtension(db);
+        if (db.getVersion() >= 65)
+            installWatchHistoryExtension(db);
+    }
+
+    /**
+     * Supernova schema 65: NOVA's watch-history store (NOVA's schemas 63 and 64) added to Supernova's 64. Each
+     * viewing has a session and a revision, so an older viewing never overwrites a newer watched state; a viewing
+     * that reached the credits waits in playback_watches until Trakt confirms it. Starts empty (owner, 12 Dec).
+     */
+    private void installWatchHistoryExtension(SQLiteDatabase db)
+    {
+        boolean filesReady = hasColumn(db, FILES_TABLE_NAME, "watch_session");
+        if (filesReady && hasColumn(db, VIDEO_VIEW_NAME, "watch_session"))
+            return;
+        if (db.isReadOnly())
+            throw new IllegalStateException("Writable media database required for the watch-history store");
+        db.beginTransaction();
+        try
+        {
+            if (!filesReady)
+            {
+                for (String column : WATCH_HISTORY_COLUMNS)
+                    db.execSQL("ALTER TABLE files ADD COLUMN " + column);
+                db.execSQL("CREATE TABLE IF NOT EXISTS playback_watches (session TEXT PRIMARY KEY, file_id INTEGER " +
+                           "NOT NULL REFERENCES files(_id) ON UPDATE CASCADE ON DELETE CASCADE, watched_at INTEGER " +
+                           "NOT NULL, account TEXT NOT NULL, tmdb_id INTEGER NOT NULL, episode INTEGER NOT NULL, " +
+                           "attempted INTEGER NOT NULL DEFAULT 0, retry_after INTEGER NOT NULL DEFAULT 0)");
+                db.execSQL("CREATE TRIGGER IF NOT EXISTS cancel_playback_watches AFTER UPDATE OF watch_revision " +
+                           "ON files WHEN NEW.bookmark = -1 BEGIN " +
+                           "DELETE FROM playback_watches WHERE file_id = NEW._id; END");
+                db.execSQL("CREATE TRIGGER IF NOT EXISTS supersede_pending_unmark AFTER UPDATE OF watch_revision " +
+                           "ON files WHEN NEW.bookmark = -2 AND NEW.Archos_traktSeen = 2 BEGIN " +
+                           "UPDATE files SET Archos_traktSeen = 0 WHERE _id = NEW._id; END");
+            }
+            rebuildVideoView(db);
+            db.setTransactionSuccessful();
+        }
+        finally
+        {
+            db.endTransaction();
+        }
+    }
+
+    private static final String[] WATCH_HISTORY_COLUMNS = {
+        "credits_start_ms INTEGER NOT NULL DEFAULT -1",
+        "watch_session TEXT",
+        "watch_revision INTEGER NOT NULL DEFAULT 0",
+        "resume_account TEXT",
+        "provider_credits_ms INTEGER NOT NULL DEFAULT 0",
+        "provider_duration_ms INTEGER NOT NULL DEFAULT 0",
+    };
+
+    private static final String WATCH_HISTORY_VIEW_COLUMNS =
+        "    credits_start_ms, watch_session, watch_revision, resume_account, provider_credits_ms, " +
+        "provider_duration_ms, Archos_traktResume,";
+
+    /** The one current video view: genre ids, then the personal-video and watch-history columns once present. */
+    private void rebuildVideoView(SQLiteDatabase db)
+    {
+        SQLiteUtils.dropView(db, VIDEO_VIEW_NAME);
+        String view = withGenreIds(CREATE_VIDEO_VIEW_V63);
+        String anchor = "    Archos_hiddenByUser,\n";
+        if (hasColumn(db, FILES_TABLE_NAME, PersonalVideoActions.COLUMN))
+        {
+            if (!view.contains(anchor))
+                throw new IllegalStateException("Personal-video view anchor unavailable");
+            view = view.replace(anchor, anchor + "    " + PersonalVideoActions.COLUMN + ",\n");
+        }
+        if (hasColumn(db, FILES_TABLE_NAME, "watch_session"))
+        {
+            if (!view.contains("    Archos_traktResume,"))
+                throw new IllegalStateException("Watch-history view anchor unavailable");
+            view = view.replace("    Archos_traktResume,", WATCH_HISTORY_VIEW_COLUMNS);
+        }
+        db.execSQL(view);
     }
 
     private void ensurePhysicalOwnershipExtension(SQLiteDatabase db)
@@ -1839,12 +1914,7 @@ public class VideoOpenHelper extends SQLiteOpenHelper {
             if (revisionMissing)
                 db.execSQL("ALTER TABLE files ADD COLUMN " + PersonalVideoActions.REVISION +
                            " INTEGER NOT NULL DEFAULT 0");
-            SQLiteUtils.dropView(db, VIDEO_VIEW_NAME);
-            String view = withGenreIds(CREATE_VIDEO_VIEW_V63);
-            String anchor = "    Archos_hiddenByUser,\n";
-            if (!view.contains(anchor))
-                throw new IllegalStateException("Personal-video view anchor unavailable");
-            db.execSQL(view.replace(anchor, anchor + "    " + PersonalVideoActions.COLUMN + ",\n"));
+            rebuildVideoView(db);
             db.setTransactionSuccessful();
         }
         finally
@@ -1877,8 +1947,7 @@ public class VideoOpenHelper extends SQLiteOpenHelper {
             if (showMissing) db.execSQL("ALTER TABLE " + ScraperTables.SHOW_TABLE_NAME +
                     " ADD COLUMN " + ScraperStore.Show.GENRE_IDS + " TEXT");
             ScraperTables.backfillGenreIds(db, mContext);
-            SQLiteUtils.dropView(db, VIDEO_VIEW_NAME);
-            db.execSQL(withGenreIds(CREATE_VIDEO_VIEW_V63));
+            rebuildVideoView(db);
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
@@ -2173,6 +2242,9 @@ public class VideoOpenHelper extends SQLiteOpenHelper {
             ensureGenreIdExtension(db, true);
             installPersonalVideoExtension(db);
             installPhysicalOwnershipExtension(db);
+        }
+        if (oldVersion < 65 && newVersion >= 65) {
+            installWatchHistoryExtension(db);
         }
     }
 
