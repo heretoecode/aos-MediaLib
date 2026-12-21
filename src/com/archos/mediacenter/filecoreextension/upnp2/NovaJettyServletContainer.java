@@ -16,11 +16,22 @@ package com.archos.mediacenter.filecoreextension.upnp2;
 
 import java.io.IOException;
 import java.nio.channels.ClosedChannelException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.Enumeration;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicLong;
 
 import javax.servlet.Servlet;
+import javax.servlet.ServletException;
+import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
 
+import org.eclipse.jetty.http.HttpFields;
+import org.eclipse.jetty.server.Request;
+import org.eclipse.jetty.server.HttpConnectionFactory;
+import org.eclipse.jetty.server.handler.HandlerWrapper;
+import org.eclipse.jetty.server.handler.ErrorHandler;
 import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.ServerConnector;
 import org.eclipse.jetty.servlet.ServletContextHandler;
@@ -94,6 +105,8 @@ public class NovaJettyServletContainer implements ServletContainerAdapter {
                 }
             }
         };
+        connector.getConnectionFactory(HttpConnectionFactory.class).getHttpConfiguration().setSendServerVersion(false);
+        connector.getConnectionFactory(HttpConnectionFactory.class).getHttpConfiguration().setSendXPoweredBy(false);
         connector.setHost(host);
         connector.setPort(port);
 
@@ -126,9 +139,27 @@ public class NovaJettyServletContainer implements ServletContainerAdapter {
         if (contextPath != null && !contextPath.isEmpty()) {
             servletHandler.setContextPath(contextPath);
         }
+        servletHandler.setErrorHandler(new PrivateErrorHandler());
         final ServletHolder s = new ServletHolder(servlet);
         servletHandler.addServlet(s, "/*");
-        server.setHandler(servletHandler);
+        HandlerWrapper framingBoundary = new HandlerWrapper() {
+            @Override public void handle(String target, Request base, HttpServletRequest request,
+                                         HttpServletResponse response) throws IOException, ServletException {
+                // UPnP carries one message per exchange; do not reuse a legacy-parser
+                // connection after a peer supplied ambiguous framing. jUPnP's client
+                // already sends Connection: close for the same protocol.
+                response.setHeader("Connection", "close");
+                if (!validFraming(request)) {
+                    response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+                    response.setContentLength(0);
+                    base.setHandled(true);
+                    return;
+                }
+                super.handle(target, base, request, response);
+            }
+        };
+        framingBoundary.setHandler(servletHandler);
+        server.setHandler(framingBoundary);
     }
 
     @Override
@@ -161,5 +192,61 @@ public class NovaJettyServletContainer implements ServletContainerAdapter {
 
     protected void resetServer() {
         server = new Server(); // Has its own QueuedThreadPool
+        PrivateErrorHandler errors = new PrivateErrorHandler();
+        errors.setServer(server);
+        server.addBean(errors);
     }
+    private static boolean validFraming(HttpServletRequest request) {
+        Enumeration<String> lengths = request.getHeaders("Content-Length");
+        boolean hasLength = lengths.hasMoreElements();
+        if (hasLength) {
+            String length = lengths.nextElement();
+            if (lengths.hasMoreElements() || length == null || length.isEmpty()) return false;
+            for (int i = 0; i < length.length(); i++) {
+                char c = length.charAt(i);
+                if (c < '0' || c > '9') return false;
+            }
+            try { Long.parseLong(length); }
+            catch (NumberFormatException invalidLength) { return false; }
+        }
+        Enumeration<String> encodings = request.getHeaders("Transfer-Encoding");
+        if (encodings.hasMoreElements()) {
+            String encoding = encodings.nextElement();
+            if (hasLength || encodings.hasMoreElements() || !"chunked".equalsIgnoreCase(encoding)) return false;
+        }
+        return true;
+    }
+
+    // No exception message, filesystem path, request target or stack in error bodies.
+    private static final class PrivateErrorHandler extends ErrorHandler {
+        PrivateErrorHandler() {
+            setShowStacks(false);
+            setShowMessageInTitle(false);
+        }
+        private static byte[] body(int status) {
+            return ("Request failed (" + status + ").\n").getBytes(StandardCharsets.US_ASCII);
+        }
+        @Override public void handle(String target, Request base, HttpServletRequest request,
+                                     HttpServletResponse response) throws IOException {
+            if (!response.isCommitted()) {
+                int status = response.getStatus();
+                byte[] bytes = body(status);
+                response.reset();
+                response.setStatus(status);
+                response.setHeader("Connection", "close");
+                response.setHeader("Cache-Control", "no-store");
+                response.setContentType("text/plain;charset=US-ASCII");
+                response.setContentLength(bytes.length);
+                response.getOutputStream().write(bytes);
+            }
+            base.setHandled(true);
+        }
+        @Override public ByteBuffer badMessageError(int status, String reason, HttpFields fields) {
+            fields.put("Content-Type", "text/plain;charset=US-ASCII");
+            fields.put("Cache-Control", "no-store");
+            fields.put("Connection", "close");
+            return ByteBuffer.wrap(body(status));
+        }
+    }
+
 }

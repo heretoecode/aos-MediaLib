@@ -22,7 +22,6 @@ import org.jupnp.android.AndroidUpnpServiceImpl;
 import org.jupnp.model.ServerClientTokens;
 import org.jupnp.transport.impl.ServletStreamServerConfigurationImpl;
 import org.jupnp.transport.impl.ServletStreamServerImpl;
-import org.jupnp.transport.impl.jetty.JettyStreamClientImpl;
 import org.jupnp.transport.impl.jetty.StreamClientConfigurationImpl;
 import org.jupnp.transport.spi.NetworkAddressFactory;
 import org.jupnp.transport.spi.StreamClient;
@@ -40,7 +39,7 @@ public class NovaUpnpService extends AndroidUpnpServiceImpl {
         return new AndroidUpnpServiceConfiguration() {
             @Override
             public StreamClient createStreamClient() {
-                return new JettyStreamClientImpl(
+                return new ValidatingJettyStreamClient(
                         new StreamClientConfigurationImpl(getSyncProtocolExecutorService()) {
                             @Override
                             public String getUserAgentValue(int majorVersion, int minorVersion) {
