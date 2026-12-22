@@ -666,6 +666,45 @@ public class Trakt {
         }
     }
 
+    /** Trakt takes one change a second. */
+    static long sPauseBetweenChangesMs = 1100;
+    private static final int HISTORY_PAGE = 500;
+
+    /**
+     * Takes every viewing out of the account's watched history, a page at a time, oldest pages moving up as newer ones
+     * go. Stops at the first answer that isn't a yes: what is gone by then stays gone, and a second go carries on.
+     * Network; never on the screen's own thread.
+     */
+    public Result clearWatchedHistory() {
+        try {
+            while (true) {
+                retrofit2.Response<List<HistoryEntry>> page = executeWatchRequest(
+                        mTraktV2.sync().history(1, HISTORY_PAGE, null, null, null));
+                Status status = watchRequestStatus(page);
+                if (status != Status.SUCCESS) return Result.get(status);
+                List<Long> ids = new ArrayList<>();
+                for (HistoryEntry entry : page.body()) {
+                    if (entry.id != null) ids.add(entry.id);
+                }
+                if (ids.isEmpty()) return Result.getSuccess();
+                retrofit2.Response<SyncResponse> removed = executeWatchRequest(
+                        mTraktV2.sync().deleteItemsFromWatchedHistory(new SyncItems().ids(ids)));
+                status = watchRequestStatus(removed);
+                if (status != Status.SUCCESS) return Result.get(status);
+                com.uwetrottmann.trakt5.entities.SyncStats gone = removed.body().deleted;
+                int count = gone == null ? 0
+                        : (gone.movies == null ? 0 : gone.movies) + (gone.episodes == null ? 0 : gone.episodes);
+                if (count == 0) return Result.getError();
+                Thread.sleep(sPauseBetweenChangesMs);
+            }
+        } catch (IOException e) {
+            return Result.get(e instanceof SessionChangedException ? Status.ERROR_AUTH : Status.ERROR_NETWORK);
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+            return Result.getError();
+        }
+    }
+
     public Result removeFromLibrary(VideoDbInfo videoInfo) {
         return markAs(ACTION_UNLIBRARY, videoInfo);
     }
