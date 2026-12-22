@@ -30,6 +30,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
+import android.os.Process;
+import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.SystemClock;
 
@@ -137,6 +139,7 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
     private AutoScraperBinder mBinder;
     private Thread mExportingThread;
     private static Handler mHandler = new Handler(Looper.getMainLooper());
+    private static Handler sWatcher;
 
     private static Context mContext;
 
@@ -823,6 +826,8 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
     {
         if (log.isDebugEnabled())
             log.debug("onDestroy() {}", this);
+        // The app's lifecycle outlives this service: left registered, every one ever started stayed in memory
+        ProcessLifecycleOwner.get().getLifecycle().removeObserver(this);
         cleanup();
         super.onDestroy();
     }
@@ -839,6 +844,18 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
         // This prevents the ContentObserver from capturing the Activity context
         Context appContext = context.getApplicationContext();
         registerObserverInternal(appContext);
+    }
+
+    /** Counts what is left to look up, off the screen's own thread: the count reads the library's database. */
+    private static synchronized Handler watcher()
+    {
+        if (sWatcher == null)
+        {
+            HandlerThread thread = new HandlerThread("ScrapeWatcher", Process.THREAD_PRIORITY_BACKGROUND);
+            thread.start();
+            sWatcher = new Handler(thread.getLooper());
+        }
+        return sWatcher;
     }
 
     private static void registerObserverInternal(final Context appContext)
@@ -892,7 +909,7 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
                         {
                             if (sPendingIdleCheck.compareAndSet(false, true))
                             {
-                                mHandler.postDelayed(() -> {
+                                watcher().postDelayed(() -> {
                                     try
                                     {
                                         // Advance the timestamp so the next burst after this check

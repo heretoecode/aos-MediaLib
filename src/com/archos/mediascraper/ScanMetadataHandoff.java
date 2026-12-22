@@ -54,7 +54,7 @@ public final class ScanMetadataHandoff
         install(context);
         SharedPreferences prefs = prefs(context);
         boolean forced = prefs.getBoolean(FORCE, false) || intent.getBooleanExtra("FORCE_AFTER_NETWORK_SCAN", false);
-        if (!prefs.edit().putBoolean(PENDING, true).putBoolean(FORCE, forced).commit())
+        if (!keep(prefs.edit().putBoolean(PENDING, true).putBoolean(FORCE, forced)))
         {
             throw new IOException("Cannot preserve metadata handoff");
         }
@@ -69,8 +69,19 @@ public final class ScanMetadataHandoff
         {
             throw new IOException("Metadata service not resolved");
         }
-        prefs.edit().remove(PENDING).remove(FORCE).commit();
+        keep(prefs.edit().remove(PENDING).remove(FORCE));
         return started;
+    }
+
+    /** Waits for the disk only off the screen's own thread; on it, the change is written a moment later. */
+    private static boolean keep(SharedPreferences.Editor change)
+    {
+        if (Looper.myLooper() == Looper.getMainLooper())
+        {
+            change.apply();
+            return true;
+        }
+        return change.commit();
     }
 
     /** 0.159.4 (R271): read and written on a thread of its own; waiting for the settings file held the screen up. */

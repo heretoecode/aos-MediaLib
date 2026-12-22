@@ -360,6 +360,8 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
     {
         if (log.isDebugEnabled())
             log.debug("onDestroy");
+        // The app's lifecycle outlives this service: left registered, every one ever started stayed in memory
+        ProcessLifecycleOwner.get().getLifecycle().removeObserver(this);
         try
         {
             cleanup();
