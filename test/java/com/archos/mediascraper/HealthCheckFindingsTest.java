@@ -6,8 +6,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.RETURNS_DEFAULTS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
@@ -71,15 +71,15 @@ public class HealthCheckFindingsTest {
 
     /** A media server that answers at once answered before the wait began, and the wait then never ended. */
     @Test(timeout = 20000) public void anAnswerBeforeTheWaitIsNotMissed() throws Exception {
-        UpnpServiceManager manager = mock(UpnpServiceManager.class);
         Device device = mock(Device.class);
         when(device.findService(any(org.jupnp.model.types.ServiceId.class)))
             .thenReturn(mock(Service.class, RETURNS_DEEP_STUBS));
-        when(manager.getDeviceByKey_blocking(anyInt(), anyInt())).thenReturn(device);
-        when(manager.execute(any(ActionCallback.class))).thenAnswer(call -> {
-            ActionCallback browse = call.getArgument(0);
-            browse.failure(null, null, "refused");
-            return 0;
+        UpnpServiceManager manager = mock(UpnpServiceManager.class, call -> {
+            if (call.getMethod().getName().equals("getDeviceByKey_blocking"))
+                return device;
+            if (call.getMethod().getName().equals("execute"))
+                ((ActionCallback) call.getArgument(0)).failure(null, null, "refused");
+            return RETURNS_DEFAULTS.answer(call);
         });
         try (MockedStatic<UpnpServiceManager> shared = mockStatic(UpnpServiceManager.class)) {
             shared.when(() -> UpnpServiceManager.getSingleton(any())).thenReturn(manager);
@@ -116,6 +116,7 @@ public class HealthCheckFindingsTest {
         assertTrue("an update of a row that is not there", stored.applied.get(0).isInsert());
     }
 
+    @Config(sdk = 28)
     @Test public void aPictureNeverDownloadedDoesNotStopAnNfoExport() {
         ScraperImage picture = new ScraperImage(ScraperImage.Type.MOVIE_POSTER, "Harbour");
         ReflectionHelpers.callStaticMethod(NfoWriter.class, "exportImage",
