@@ -465,7 +465,8 @@ public class XmlDb implements Callback {
      * @return VideoDbInfo
      */
     public static VideoDbInfo extractBasicVideoInfoFromXmlFileName(Uri fileUri){
-        String pattern = ".*\\.(\\d+)\\"+FILE_NAME;
+        // A percentage: anybody can put a file with any number on a share.
+        String pattern = ".*\\.(\\d{1,3})\\"+FILE_NAME;
         Pattern r = Pattern.compile(pattern);
         String filename = FileUtils.getName(fileUri);
         Matcher m = r.matcher(filename);
@@ -473,6 +474,9 @@ public class XmlDb implements Callback {
 
             int resume = Integer.parseInt(m.group(1));
             String videoFile = extractVideoFileNameFromNFOFileName(filename);
+            if (videoFile == null) {
+                return null;
+            }
             Uri parentUri = FileUtils.getParentUrl(fileUri);
             Uri videoFileUri = Uri.withAppendedPath(parentUri, videoFile);
             VideoDbInfo info = null;

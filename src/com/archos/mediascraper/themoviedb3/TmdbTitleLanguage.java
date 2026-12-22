@@ -70,7 +70,7 @@ final class TmdbTitleLanguage {
         // identifies exactly one language; otherwise preserve the explicit unknown value.
         String unique = null;
         if (translations != null && translations.translations != null) {
-            for (Translation translation : translations.translations) {
+            for (Translation translation : Lenient.list(translations.translations)) {
                 if (!matches(value, translation, show)) continue;
                 String language = normalize(translation.iso_639_1);
                 if ("und".equals(language)) continue;
@@ -83,7 +83,7 @@ final class TmdbTitleLanguage {
 
     private static String findTranslation(Translations translations, String targetLanguage, boolean show) {
         if ("und".equals(targetLanguage) || translations == null || translations.translations == null) return null;
-        for (Translation translation : translations.translations) {
+        for (Translation translation : Lenient.list(translations.translations)) {
             if (targetLanguage.equals(normalize(translation.iso_639_1))) {
                 if (translation != null && translation.data != null) {
                     String translated = show ? translation.data.name : translation.data.title;
@@ -97,7 +97,7 @@ final class TmdbTitleLanguage {
     private static String findTranslation(String value, String requested, Translations translations,
             boolean show) {
         if ("und".equals(requested) || translations == null || translations.translations == null) return null;
-        for (Translation translation : translations.translations) {
+        for (Translation translation : Lenient.list(translations.translations)) {
             if (requested.equals(normalize(translation.iso_639_1)) && matches(value, translation, show)) {
                 return requested;
             }

@@ -38,8 +38,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
-import java.text.ParseException;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -53,7 +51,6 @@ public class EpisodeTags extends BaseTags {
     private int mSeason;
     private int mEpisode;
     private Date mAired;
-    private final static SimpleDateFormat sDateFormatter = new SimpleDateFormat("yyyy-MM-dd");
     private final static Date DEFAULT_DATE = new Date(0);
 
     @SuppressWarnings("hiding") // this has to be defined for every parcelable this way
@@ -440,16 +437,7 @@ public class EpisodeTags extends BaseTags {
     }
 
     public void setAired(String string) {
-        if (TextUtils.isEmpty(string)) {
-            mAired = DEFAULT_DATE;
-            return;
-        }
-        try {
-            mAired = sDateFormatter.parse(string);
-        } catch (ParseException e) {
-            log.error("Illegal Date format [{}]", string);
-            mAired = DEFAULT_DATE;
-        }
+        mAired = MediaDates.parse(string);
     }
 
     @Override

@@ -83,8 +83,8 @@ public class MovieIdParser2 {
         if (movie.genres != null) {
             List<String> localizedGenres = getLocalizedGenres(movie.genres);
             List<Integer> genreIds = new ArrayList<>();
-            for (Genre genre : movie.genres) {
-                if (genre.id > 0) genreIds.add(genre.id);
+            for (Genre genre : Lenient.list(movie.genres)) {
+                if (Lenient.number(genre.id) > 0) genreIds.add(genre.id);
             }
             result.setGenreIds(GenreUtils.formatGenreIds(genreIds));
             for (String genre : localizedGenres)
@@ -93,7 +93,7 @@ public class MovieIdParser2 {
         if (movie.imdb_id != null) result.setImdbId(movie.imdb_id);
         if (movie.overview != null) result.setPlot(movie.overview);
         if (movie.production_companies != null)
-            for (BaseCompany productionCompany: movie.production_companies)
+            for (BaseCompany productionCompany : Lenient.list(movie.production_companies))
                 result.addStudioIfAbsent(productionCompany.name);
         if (movie.release_date != null) {
             Calendar cal = Calendar.getInstance();
@@ -108,7 +108,7 @@ public class MovieIdParser2 {
         }
         if (movie.belongs_to_collection != null) {
             if (log.isDebugEnabled()) log.debug("getResult collection id: {}, for {}", movie.belongs_to_collection.id, movie.belongs_to_collection.name);
-            result.setCollectionId(movie.belongs_to_collection.id);
+            result.setCollectionId(Lenient.number(movie.belongs_to_collection.id));
             result.setCollectionBackdropPath(movie.belongs_to_collection.backdrop_path);
             result.setCollectionPosterPath(movie.belongs_to_collection.poster_path);
             result.setCollectionName(movie.belongs_to_collection.name);
@@ -129,14 +129,12 @@ public class MovieIdParser2 {
                     result.addActorIfAbsent(actor.name, actor.character);
             if (movie.credits.crew != null)
                 for (CrewMember crew : movie.credits.crew) {
-                    assert crew.job != null;
-                    if (crew.job.equals(DIRECTOR))
+                    if (DIRECTOR.equals(crew.job))
                         result.addDirectorIfAbsent(crew.name);
                 }
             if (movie.credits.crew != null)
                 for (CrewMember crew : movie.credits.crew) {
-                    assert crew.job != null;
-                    if (crew.job.equals(WRITER))
+                    if (WRITER.equals(crew.job))
                         result.addWriterIfAbsent(crew.name);
                 }
         }
@@ -194,13 +192,13 @@ public class MovieIdParser2 {
             Collections.sort(tempPosters, new Comparator<Pair<Image, String>>() {
                 @Override
                 public int compare(Pair<Image, String> b1, Pair<Image, String> b2) {
-                    return - Double.compare(b1.first.vote_average, b2.first.vote_average);
+                    return Lenient.byRating(b1.first, b2.first);
                 }
             });
             Collections.sort(tempBackdrops, new Comparator<Pair<Image, String>>() {
                 @Override
                 public int compare(Pair<Image, String> b1, Pair<Image, String> b2) {
-                    return - Double.compare(b1.first.vote_average, b2.first.vote_average);
+                    return Lenient.byRating(b1.first, b2.first);
                 }
             });
 
@@ -266,8 +264,8 @@ public class MovieIdParser2 {
     // with fallback search in en is perfomed when localized search returns nothing
     private static List<String> getLocalizedGenres(List<Genre> genres) {
         ArrayList<String> localizedGenres = new ArrayList<>();
-        for (Genre genre : genres) {
-            switch (genre.id) {
+        for (Genre genre : Lenient.list(genres)) {
+            switch (Lenient.number(genre.id)) {
                 case 28:
                     localizedGenres.add(mContext.getString(R.string.movie_genre_action));
                     break;
@@ -327,7 +325,8 @@ public class MovieIdParser2 {
                     break;
                 default:
                     log.warn("getLocalizedGenres: unknown genre: id={}, name={}", genre.id, genre.name);
-                    localizedGenres.add(genre.name);
+                    if (genre.name != null)
+                        localizedGenres.add(genre.name);
             }
         }
         return localizedGenres;

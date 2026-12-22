@@ -25,6 +25,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.concurrent.CancellationException;
 
 public class FileVisitor
 {
@@ -77,6 +78,24 @@ public class FileVisitor
         }
     }
 
+    /** An answer the lister cannot read is that folder's failure, never the whole scan's. */
+    private static List<MetaFile2> list(RawLister lister)
+        throws IOException, AuthenticationException, SftpException, JSchException
+    {
+        try
+        {
+            return lister.getFileList();
+        }
+        catch (CancellationException stopped)
+        {
+            throw stopped;
+        }
+        catch (RuntimeException unreadable)
+        {
+            throw new IOException("Unreadable listing", unreadable);
+        }
+    }
+
     private static void recurse(MetaFile2 file, Listener listener, int recursionLimit)
     {
         if (Thread.currentThread().isInterrupted())
@@ -102,7 +121,7 @@ public class FileVisitor
                     try
                     {
                         RawLister lister = file.getRawListerInstance();
-                        List<MetaFile2> files = lister.getFileList();
+                        List<MetaFile2> files = list(lister);
                         if (log.isDebugEnabled())
                         {
                             log.debug("Directory listing for {} via {}: entries={}", file.getUri().getEncodedPath(),

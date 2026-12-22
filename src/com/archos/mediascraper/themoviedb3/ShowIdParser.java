@@ -52,8 +52,10 @@ public class ShowIdParser {
             log.warn("getResult: {} has no overview/plot", serie.name);
         }
 
-        result.setRating(Math.round(serie.vote_average.floatValue() * 10)/10.0f);
-        result.setTitle(serie.name + (( year != null) ? " " + year : ""));
+        result.setRating(Lenient.score(serie.vote_average));
+        // No name leaves the title empty, which asks TMDB again in English; it was "null" before.
+        String name = serie.name == null ? "" : serie.name;
+        result.setTitle(name.isEmpty() || year == null ? name : name + " " + year);
         if (log.isDebugEnabled()) {
             log.debug("getResult: TMDb show id={} name={} original_language={} original_name={} spoken_languages={}",
                     serie.id, serie.name, serie.original_language, serie.original_name,
@@ -84,18 +86,18 @@ public class ShowIdParser {
                     result.setContentRating(results.rating);
 
         if (serie.external_ids != null) result.setImdbId(serie.external_ids.imdb_id);
-        result.setOnlineId(serie.id);
+        result.setOnlineId(Lenient.number(serie.id));
         if (log.isDebugEnabled()) log.debug("getResult: onlineId={}, imdbId={}", serie.id, serie.external_ids == null ? null : serie.external_ids.imdb_id);
         result.setGenres(getLocalizedGenres(serie.genres));
         if (serie.genres != null) {
             List<Integer> genreIds = new ArrayList<>();
-            for (Genre genre : serie.genres) {
-                if (genre.id > 0) genreIds.add(genre.id);
+            for (Genre genre : Lenient.list(serie.genres)) {
+                if (Lenient.number(genre.id) > 0) genreIds.add(genre.id);
             }
             result.setGenreIds(GenreUtils.formatGenreIds(genreIds));
         }
 
-        for (Network network : serie.networks)
+        for (Network network : Lenient.list(serie.networks))
             result.addStudioIfAbsent(network.name, '|', ',');
 
         result.setPremiered(serie.first_air_date);
@@ -118,7 +120,7 @@ public class ShowIdParser {
                     result.addActorIfAbsent(actor.name, actor.character);
             if (serie.credits.crew != null)
                 for (CrewMember crew : serie.credits.crew)
-                    if (crew.job.equals(DIRECTOR))
+                    if (DIRECTOR.equals(crew.job))
                         result.addDirectorIfAbsent(crew.name);
         } else {
             log.warn("getResult: credit is null for showId {}", serie.name);
@@ -132,8 +134,8 @@ public class ShowIdParser {
     // with fallback search in en is perfomed when localized search returns nothing
     private static List<String> getLocalizedGenres(List<Genre> genres) {
         ArrayList<String> localizedGenres = new ArrayList<>();
-        for (Genre genre : genres) {
-            switch (genre.id) {
+        for (Genre genre : Lenient.list(genres)) {
+            switch (Lenient.number(genre.id)) {
                 case 10759:
                     localizedGenres.add(mContext.getString(R.string.tvshow_genre_action_adventure));
                     break;
@@ -184,7 +186,8 @@ public class ShowIdParser {
                     break;
                 default:
                     log.warn("unknown genre: id={}, name={}", genre.id, genre.name);
-                    localizedGenres.add(genre.name);
+                    if (genre.name != null)
+                        localizedGenres.add(genre.name);
             }
         }
         return localizedGenres;

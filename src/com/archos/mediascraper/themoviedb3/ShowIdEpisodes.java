@@ -54,6 +54,8 @@ public class ShowIdEpisodes {
 
         if (tvEpisodes != null) {
             for (TvEpisode tvEpisode : tvEpisodes) {
+                if (tvEpisode == null || tvEpisode.season_number == null || tvEpisode.episode_number == null)
+                    continue;
                 if (log.isDebugEnabled()) log.debug("getEpisodes: filling showid {} s{}e{}", showId, tvEpisode.season_number, tvEpisode.episode_number);
                 EpisodeTags episodeTags = new EpisodeTags();
                 // note: tvEpisode.credits is null thus use tvEpisode.guest_stars and tvEpisode.crew instead
@@ -65,8 +67,7 @@ public class ShowIdEpisodes {
                 }
                 if (tvEpisode.crew != null) {
                     for (CrewMember crew : tvEpisode.crew) {
-                        assert crew.job != null;
-                        if (crew.job.equals(DIRECTOR))
+                        if (DIRECTOR.equals(crew.job))
                             episodeTags.addDirectorIfAbsent(crew.name);
                     }
                 } else {
@@ -74,8 +75,7 @@ public class ShowIdEpisodes {
                 }
                 if (tvEpisode.crew != null) {
                     for (CrewMember crew : tvEpisode.crew) {
-                        assert crew.job != null;
-                        if (crew.job.equals(WRITER))
+                        if (WRITER.equals(crew.job))
                             episodeTags.addWriterIfAbsent(crew.name);
                     }
                 } else {
@@ -83,7 +83,7 @@ public class ShowIdEpisodes {
                 }
 
                 // set episode poster according to corresponding season poster
-                if (log.isDebugEnabled()) log.debug("getEpisodes: tvEpisode.season_number={}, tvSeasons.size={}", tvEpisode.season_number, tvSeasons.size());
+                if (log.isDebugEnabled()) log.debug("getEpisodes: tvEpisode.season_number={}, tvSeasons.size={}", tvEpisode.season_number, tvSeasons == null ? 0 : tvSeasons.size());
 
                 if (tvSeasons != null) {
                     tvSeason = tvSeasons.get(tvEpisode.season_number);
@@ -155,7 +155,7 @@ public class ShowIdEpisodes {
                 // if overview/name are still missing at this point it is a genuine missing translation:
                 // fallback to en for the whole season (cached across episodes of the same season)
                 if ((missingOverview || missingName) && !language.equals("en")) {
-                    if (globalEpisodes.get(tvEpisode.id) == null) { // missing: get whole serie
+                    if (globalEpisodes.get(Lenient.number(tvEpisode.id)) == null) { // missing: get whole serie
                         if (log.isDebugEnabled()) log.debug("getEpisodes: description in {} missing for tvEpisode.name s{}e{} fallback in en for the whole season", language, tvEpisode.season_number, tvEpisode.episode_number);
                         String fallbackSeasonKey = seasonKey;
                         int lastPipe = seasonKey.lastIndexOf("|");
@@ -167,14 +167,14 @@ public class ShowIdEpisodes {
                         if (globalSeasonIdSearchResult.status == ScrapeStatus.OKAY) {
                             if (globalSeasonIdSearchResult.tvSeason != null && globalSeasonIdSearchResult.tvSeason.episodes != null) {
                                 for (TvEpisode globalTvEpisode : globalSeasonIdSearchResult.tvSeason.episodes)
-                                    globalEpisodes.put(globalTvEpisode.id, globalTvEpisode);
+                                    globalEpisodes.put(Lenient.number(globalTvEpisode.id), globalTvEpisode);
                             } else { // an error at this point is PARSER related
                                 if (log.isDebugEnabled()) log.debug("getEpisodes: error {}", globalSeasonIdSearchResult.status);
                             }
                         }
                     }
                     // only use globalEpisode fields that are actually missing, preserve the rest
-                    TvEpisode globalEpisode = globalEpisodes.get(tvEpisode.id);
+                    TvEpisode globalEpisode = globalEpisodes.get(Lenient.number(tvEpisode.id));
                     if (globalEpisode != null) {
                         if (missingOverview) plot = globalEpisode.overview;
                         if (missingName) title = globalEpisode.name;
@@ -182,11 +182,11 @@ public class ShowIdEpisodes {
                 }
 
                 episodeTags.setPlot(plot);
-                episodeTags.setRating(Math.round(tvEpisode.vote_average.floatValue() * 10)/10.0f); // round up first decimal
+                episodeTags.setRating(Lenient.score(tvEpisode.vote_average)); // round up first decimal
                 episodeTags.setTitle(title);
                 if (tvEpisode.external_ids != null) episodeTags.setImdbId(tvEpisode.external_ids.imdb_id);
                 if (log.isTraceEnabled()) log.trace("getEpisodes: showId={} episode has onlineId={}", showId, tvEpisode.id);
-                episodeTags.setOnlineId(tvEpisode.id);
+                episodeTags.setOnlineId(Lenient.number(tvEpisode.id));
                 episodeTags.setAired(tvEpisode.air_date);
                 episodeTags.setEpisode(tvEpisode.episode_number);
                 episodeTags.setSeason(tvEpisode.season_number);

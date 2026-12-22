@@ -24,7 +24,6 @@ import org.apache.commons.text.similarity.LevenshteinDistance;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -50,13 +49,11 @@ public class SearchMovieParser2 {
     private static SearchParserResult getSearchMovieParserResult(Response<MovieResultsPage> response, String movieName, String language, String year) {
         SearchParserResult searchMovieParserResult = new SearchParserResult();
         int levenshteinDistanceTitle, levenshteinDistanceOriginalTitle;
+        if (response.body() == null)
+            return searchMovieParserResult;
         if (log.isDebugEnabled()) log.debug("getSearchMovieParserResult: examining response of {} entries in {}, for {} and specific year {}", response.body().total_results, language, movieName, year);
         // sort first movies by popularity so that distinction between levenstein distance is operated on popularity
-        List<BaseMovie> resultsMovie = new ArrayList<>(response.body().results);
-        if (resultsMovie == null) {
-            if (log.isDebugEnabled()) log.debug("getSearchMovieParserResult: no results");
-            return searchMovieParserResult;
-        }
+        List<BaseMovie> resultsMovie = Lenient.list(response.body().results);
 
         boolean isReleaseDateKnown = false;
         for (BaseMovie movie : resultsMovie) {
@@ -89,7 +86,7 @@ public class SearchMovieParser2 {
             levenshteinDistanceOriginalTitle = originalTitle != null ? levenshteinDistance.apply(movieNameLC, originalTitle.toLowerCase()) : Integer.MAX_VALUE;
             result.setLevenshteinDistance(Math.min(levenshteinDistanceTitle, levenshteinDistanceOriginalTitle));
             result.setReleaseOrFirstAiredDate(movie.release_date);
-            if (log.isDebugEnabled()) log.debug("getSearchMovieParserResult: between {} and {}/{} levenshteinDistanceTitle={}, levenshteinDistanceOriginalTitle={}", movieNameLC, result.getOriginalTitle().toLowerCase(), result.getTitle().toLowerCase(), levenshteinDistanceTitle, levenshteinDistanceOriginalTitle);
+            if (log.isDebugEnabled()) log.debug("getSearchMovieParserResult: between {} and {}/{} levenshteinDistanceTitle={}, levenshteinDistanceOriginalTitle={}", movieNameLC, originalTitle, title, levenshteinDistanceTitle, levenshteinDistanceOriginalTitle);
 
             if (movie.poster_path == null || movie.poster_path.endsWith("missing/series.jpg") || movie.poster_path.endsWith("missing/movie.jpg") || movie.poster_path == "") {
                 if (log.isDebugEnabled()) log.debug("getSearchMovieParserResult: set aside {} because poster missing i.e. image={}", movie.title, movie.poster_path);

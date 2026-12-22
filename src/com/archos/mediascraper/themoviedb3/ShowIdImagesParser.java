@@ -74,14 +74,14 @@ public class ShowIdImagesParser {
         Collections.sort(tempPosters, new Comparator<Pair<Image, String>>() {
             @Override
             public int compare(Pair<Image, String> b1, Pair<Image, String> b2) {
-                return - Double.compare(b1.first.vote_average, b2.first.vote_average);
+                return Lenient.byRating(b1.first, b2.first);
             }
         });
 
         Collections.sort(tempBackdrops, new Comparator<Pair<Image, String>>() {
             @Override
             public int compare(Pair<Image, String> b1, Pair<Image, String> b2) {
-                return - Double.compare(b1.first.vote_average, b2.first.vote_average);
+                return Lenient.byRating(b1.first, b2.first);
             }
         });
 

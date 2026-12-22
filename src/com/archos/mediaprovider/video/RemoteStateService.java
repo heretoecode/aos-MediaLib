@@ -363,18 +363,6 @@ public class RemoteStateService extends Service implements UpnpServiceManager.Li
         return sb.append(')').toString();
     }
 
-    public static boolean isNetworkShortcutAvailable(Uri uri, Context context) {
-        // server state should be tracked by RemoteStateService correctly and continuously
-        String[] selectionArgs = serverRowSelectionArgs(uri);
-        if (selectionArgs == null) return false;
-        Cursor c = context.getContentResolver().query(VideoStore.SmbServer.getContentUri(), new String[]{"_id", "_data", "active"}, serverRowSelection(selectionArgs), selectionArgs, null);
-        boolean active = false;
-        if (c != null)
-            while (c.moveToNext() && !active && isForeground)
-                active = (c.getInt(2) == 1);
-        return active;
-    }
-
     @Override
     public void onStop(LifecycleOwner owner) {
         // App in background

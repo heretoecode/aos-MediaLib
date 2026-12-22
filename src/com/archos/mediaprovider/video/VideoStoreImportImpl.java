@@ -1241,6 +1241,12 @@ public class VideoStoreImportImpl
         return path.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
+    /** The {@link #WHERE_PATH} argument for a folder, with or without its last slash. */
+    static String insideFolder(String folder)
+    {
+        return literalPrefix(folder.endsWith("/") ? folder : folder + "/") + "%";
+    }
+
     /** R35: the import's diagnostics say which storages and folders it reads, and why. */
     private void traceScope()
     {
@@ -1533,17 +1539,17 @@ public class VideoStoreImportImpl
             return;
         String path = what.getPath();
         File f = new File(path);
-        String where = WHERE_PATH;
-        if (f.isFile())
-            where = WHERE_FILE;
+        String where = f.isFile() ? WHERE_FILE : WHERE_PATH;
+        String argument = f.isFile() ? path : insideFolder(path);
         if (log.isDebugEnabled())
             log.debug("doRemove: Removing file(s): {}", path);
-        int deleted = deleteMatchingInBatches(mCr, where, new String[] {path});
+        int deleted = deleteMatchingInBatches(mCr, where, new String[] {argument});
         log.info("doRemove: removed:" + deleted);
     }
 
-    private static String WHERE_PATH = "_data LIKE ?||'/%'";
-    private static String WHERE_FILE = "_data = ?";
+    /** Everything inside a folder; "_" and "%" in its name are those characters, never "any". */
+    static final String WHERE_PATH = "_data LIKE ? ESCAPE '\\'";
+    private static final String WHERE_FILE = "_data = ?";
     /** executes metadata scan of files defined by Uri */
     public void doScan(Uri what)
     {
@@ -1579,13 +1585,12 @@ public class VideoStoreImportImpl
             log.info("Not scanning " + f + ", it does not exist.");
             return;
         }
-        String where = WHERE_PATH;
-        if (f.isFile())
-            where = WHERE_FILE;
+        String where = f.isFile() ? WHERE_FILE : WHERE_PATH;
+        String argument = f.isFile() ? path : insideFolder(path);
         if (log.isDebugEnabled())
             log.debug("doScan: Scanning Metadata: {}", path);
         //initNoMedia(mCr);
-        Cursor c = mCr.query(VideoStoreInternal.FILES, ID_DATA_PROJ, where, new String[] {path}, null);
+        Cursor c = mCr.query(VideoStoreInternal.FILES, ID_DATA_PROJ, where, new String[] {argument}, null);
         handleScanCursor(c, mCr, mContext, mBlackList);
     }
 

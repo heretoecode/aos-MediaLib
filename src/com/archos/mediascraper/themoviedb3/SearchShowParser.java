@@ -28,7 +28,6 @@ import org.apache.commons.text.similarity.LevenshteinDistance;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -54,17 +53,19 @@ public class SearchShowParser {
     private static SearchParserResult getSearchShowParserResult(Response<TvShowResultsPage> response,
                                                                     TvShowSearchInfo searchInfo, Integer year, String language, ShowScraper4 showScraper) {
         SearchParserResult searchShowParserResult = new SearchParserResult();
+        if (response.body() == null)
+            return searchShowParserResult;
         String countryOfOrigin = searchInfo.getCountryOfOrigin();
         int levenshteinDistanceTitle, levenshteinDistanceOriginalTitle;
         if (log.isDebugEnabled()) log.debug("getSearchShowParserResult: examining response of {} entries in {}, for {} and specific year {}", response.body().total_results, language, searchInfo.getShowName(), year);
 
-        List<BaseTvShow> resultsTvShow = new ArrayList<>(response.body().results);
+        List<BaseTvShow> resultsTvShow = Lenient.list(response.body().results);
 
         boolean isAirDateKnown = false;
         for (BaseTvShow series : resultsTvShow) {
             if (log.isDebugEnabled()) log.debug("airdate {} airtime {}", series.name, ((series.first_air_date != null) ? series.first_air_date.toString() : null));
-            if (series.id != SERIES_NOT_PERMITTED_ID) {
-                if (countryOfOrigin != null && !countryOfOrigin.isEmpty() && !series.origin_country.contains(countryOfOrigin)) {
+            if (series.id != null && series.id != SERIES_NOT_PERMITTED_ID) {
+                if (countryOfOrigin != null && !countryOfOrigin.isEmpty() && !Lenient.list(series.origin_country).contains(countryOfOrigin)) {
                     if (log.isDebugEnabled()) log.debug("getSearchShowParserResult: skip {} because does not contain countryOfOrigin {}", series.original_name, countryOfOrigin);
                     continue;
                 } else {
@@ -97,21 +98,21 @@ public class SearchShowParser {
                 String showNameLC = searchInfo.getShowName().toLowerCase();
                 // TODO (impossible): would be nice to discard show that has not enough seasons to match the search but impossible at this stage BasicTvShow instead of TvShow in response
                 // get the min of the levenshtein distance between cleaned file based show name and title and original title identified
-                levenshteinDistanceTitle = levenshteinDistance.apply(showNameLC, result.getTitle().toLowerCase());
-                levenshteinDistanceOriginalTitle = levenshteinDistance.apply(showNameLC, result.getOriginalTitle().toLowerCase());
+                levenshteinDistanceTitle = levenshteinDistance.apply(showNameLC, Lenient.lower(result.getTitle()));
+                levenshteinDistanceOriginalTitle = levenshteinDistance.apply(showNameLC, Lenient.lower(result.getOriginalTitle()));
                 int distance = Math.min(levenshteinDistanceTitle, levenshteinDistanceOriginalTitle);
                 // Acronym boost: shows are often titled "ACRONYM: Full Description" (e.g. "CSI: Crime
                 // Scene Investigation", "CSI: NY", "HPI : Haut Potentiel Intellectuel"). Raw Levenshtein
                 // distance penalizes these against an unrelated but shorter title that happens to share
                 // more characters overall, so treat an exact match of the query against the title's head
                 // up to the colon as a strong/exact match.
-                if (isAcronymHeadMatch(showNameLC, result.getTitle().toLowerCase()) || isAcronymHeadMatch(showNameLC, result.getOriginalTitle().toLowerCase())) {
-                    if (log.isDebugEnabled()) log.debug("getSearchShowParserResult: acronym head match for {} against {}/{}, boosting distance to 0", showNameLC, result.getOriginalTitle().toLowerCase(), result.getTitle().toLowerCase());
+                if (isAcronymHeadMatch(showNameLC, Lenient.lower(result.getTitle())) || isAcronymHeadMatch(showNameLC, Lenient.lower(result.getOriginalTitle()))) {
+                    if (log.isDebugEnabled()) log.debug("getSearchShowParserResult: acronym head match for {} against {}/{}, boosting distance to 0", showNameLC, Lenient.lower(result.getOriginalTitle()), Lenient.lower(result.getTitle()));
                     distance = 0;
                 }
                 result.setLevenshteinDistance(distance);
                 result.setReleaseOrFirstAiredDate(series.first_air_date);
-                if (log.isDebugEnabled()) log.debug("getSearchShowParserResult: between {} and {}/{} levenshteinDistanceTitle={}, levenshteinDistanceOriginalTitle={}, popularity={}, airdate={}, year={}", showNameLC, result.getOriginalTitle().toLowerCase(), result.getTitle().toLowerCase(), levenshteinDistanceTitle, levenshteinDistanceOriginalTitle, result.getPopularity(), series.first_air_date, result.getYear());
+                if (log.isDebugEnabled()) log.debug("getSearchShowParserResult: between {} and {}/{} levenshteinDistanceTitle={}, levenshteinDistanceOriginalTitle={}, popularity={}, airdate={}, year={}", showNameLC, Lenient.lower(result.getOriginalTitle()), Lenient.lower(result.getTitle()), levenshteinDistanceTitle, levenshteinDistanceOriginalTitle, result.getPopularity(), series.first_air_date, result.getYear());
 
                 if (series.poster_path == null || series.poster_path.endsWith("missing/series.jpg") || series.poster_path.endsWith("missing/movie.jpg") || series.poster_path == "") {
                     if (log.isDebugEnabled()) log.debug("getSearchShowParserResult: set aside {} because poster missing i.e. image={}", series.name, series.poster_path);

@@ -1554,6 +1554,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
 
         private boolean mHadListingError;
         private boolean mUnknownListingError;
+        private boolean mSawVideo;
         private final java.util.Set<String> failedDirectories = new java.util.HashSet<>();
 
         public List<MetaFile2> getLastPlayedDbs()
@@ -1564,6 +1565,20 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         public boolean hadListingError()
         {
             return mHadListingError;
+        }
+
+        /**
+         * Nothing at all where the library knows videos: far likelier a drive not mounted behind the server than
+         * every film deleted, so its titles are marked missing and come back with it, never removed.
+         */
+        private boolean cameBackEmpty()
+        {
+            if (mSawVideo)
+                return false;
+            for (PrescanItem item : mPrescanItemsMap.values())
+                if (!item.needsDelete)
+                    return false;
+            return true;
         }
 
         /** M4: a known file under a folder whose listing failed is held back, never marked missing. */
@@ -1666,6 +1681,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
             // shortcut for blacklist check for trailer/sample, full should be isBlacklisted
             if (mBlacklist.isFilenameBlacklisted(FileUtils.getName(file.getUri())))
                 return;
+            mSawVideo = true;
             sFilesFoundCount++;
             if (mService != null && mService.previewRoot != null)
             {
@@ -1787,6 +1803,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
             {
                 int markedMissing = 0;
                 int heldBack = 0;
+                boolean empty = cameBackEmpty();
                 for (PrescanItem item : mPrescanItemsMap.values())
                 {
                     // M4: judged folder by folder. Folders read in full mark their missing files; only files under
@@ -1803,9 +1820,9 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                     }
                     String scheme = root == null ? "" : root.getUri().getScheme();
                     boolean webdav = "webdav".equalsIgnoreCase(scheme) || "webdavs".equalsIgnoreCase(scheme);
-                    // A failed or deliberately bounded traversal retains ALL records.
-                    boolean complete =
-                        webdav && root.isDirectory() && !mHadListingError && !Thread.currentThread().isInterrupted();
+                    // A failed or deliberately bounded traversal retains ALL records, and so does an empty one.
+                    boolean complete = webdav && root.isDirectory() && !mHadListingError && !empty &&
+                        !Thread.currentThread().isInterrupted();
                     if (!complete || SupernovaLibraryPolicy.excluded(mService, Uri.parse(item._data)))
                         item.needsDelete = false;
                 }

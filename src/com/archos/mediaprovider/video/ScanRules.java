@@ -178,12 +178,12 @@ public final class ScanRules
         StringBuilder clause = new StringBuilder();
         for (String name : names)
         {
-            String safe = name.replace("'", "''").replace("%", "").replace("_", "");
-            if (safe.isEmpty())
+            if (name.isEmpty())
             {
                 continue;
             }
-            clause.append(" AND ").append(dataColumn).append(" NOT LIKE '%/").append(safe).append("/%'");
+            String safe = VideoStoreImportImpl.literalPrefix(name).replace("'", "''");
+            clause.append(" AND ").append(dataColumn).append(" NOT LIKE '%/").append(safe).append("/%' ESCAPE '\\'");
         }
         return clause.toString();
     }

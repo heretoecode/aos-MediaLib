@@ -40,8 +40,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
-import java.text.ParseException;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
@@ -52,7 +50,6 @@ import java.util.List;
 
 public class ShowTags extends VideoTags {
     private static final Logger log = LoggerFactory.getLogger(ShowTags.class);
-    private static final SimpleDateFormat sDateFormatter = new SimpleDateFormat("yyyy-MM-dd");
     protected Date mPremiered;
     private String mOriginalLanguage = "und";
     private String mOriginalTitle = "";
@@ -527,16 +524,7 @@ public class ShowTags extends VideoTags {
     }
 
     public void setPremiered(String string) {
-        if (TextUtils.isEmpty(string)) {
-            mPremiered = new Date(0);
-            return;
-        }
-        try {
-            mPremiered = sDateFormatter.parse(string);
-        } catch (ParseException e) {
-            log.error("Illegal Date format [{}]", string);
-            mPremiered = new Date(0);
-        }
+        mPremiered = MediaDates.parse(string);
     }
 
     @Override

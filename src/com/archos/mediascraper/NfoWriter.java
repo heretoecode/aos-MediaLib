@@ -39,7 +39,6 @@ import java.io.File;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
-import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -283,11 +282,9 @@ public class NfoWriter
         serializer.endTag("", "movie");
     }
 
-    private static final SimpleDateFormat SHOW_DATE_FORMAT = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
-
     private static String formatShowDate(Date date)
     {
-        return date != null && date.getTime() > 0 ? SHOW_DATE_FORMAT.format(date) : null;
+        return date != null && date.getTime() > 0 ? MediaDates.format(date) : null;
     }
 
     public static void writeXmlInner(XmlSerializer serializer, EpisodeTags tag)
