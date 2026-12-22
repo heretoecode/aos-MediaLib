@@ -47,7 +47,7 @@ public class VideoOpenHelper extends SQLiteOpenHelper {
     // that is what onCreate creates
     private static final int DATABASE_CREATE_VERSION = 36; // initial version for v1.0 of nova (archos was 10)
     // that is the current version
-    private static final int DATABASE_VERSION = 65;
+    private static final int DATABASE_VERSION = 66;
     private static final String DATABASE_NAME = "media-v64.db";
 
     // (Integer.MAX_VALUE / 2) rounded to human readable form
@@ -2246,6 +2246,22 @@ public class VideoOpenHelper extends SQLiteOpenHelper {
         if (oldVersion < 65 && newVersion >= 65) {
             installWatchHistoryExtension(db);
         }
+        if (oldVersion < 66 && newVersion >= 66) {
+            installPageIndexes(db);
+        }
+    }
+
+    /**
+     * Supernova schema 66 (0.160.3, database speed): a folder is found by its address and a title by its online id,
+     * where every file used to be read. idx_episode_series_ordering was idx_episode_season_episode a second time.
+     */
+    private static void installPageIndexes(SQLiteDatabase db) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_files_folder ON " + FILES_TABLE_NAME + "(_data COLLATE NOCASE)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_movie_online_id ON " + ScraperTables.MOVIE_TABLE_NAME
+                + "(m_online_id)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_episode_online_id ON " + ScraperTables.EPISODE_TABLE_NAME
+                + "(e_online_id)");
+        db.execSQL("DROP INDEX IF EXISTS idx_episode_series_ordering");
     }
 
     /**
