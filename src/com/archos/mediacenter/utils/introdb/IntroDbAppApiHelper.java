@@ -66,6 +66,7 @@ public class IntroDbAppApiHelper
     private IntroDbAppApiHelper(Cache cache)
     {
         OkHttpClient.Builder builder = new OkHttpClient.Builder();
+        builder.addInterceptor(com.archos.medialib.ServiceCalls.watch());
         if (cache != null)
         {
             builder.cache(cache).addNetworkInterceptor(new ScraperCache.CacheInterceptor());

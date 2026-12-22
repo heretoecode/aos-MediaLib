@@ -67,6 +67,7 @@ public class IntroDbApiHelper
     private IntroDbApiHelper(Cache cache)
     {
         OkHttpClient.Builder builder = new OkHttpClient.Builder();
+        builder.addInterceptor(com.archos.medialib.ServiceCalls.watch());
         // MyTmdb trick: shared disk cache + cache-control rewrite (skips caching 404/401),
         // plus an optional cache-hit logger when tracing.
         if (cache != null)

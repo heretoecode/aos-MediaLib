@@ -48,6 +48,7 @@ public class MyTmdb extends Tmdb {
     @Override
     protected void setOkHttpClientDefaults(OkHttpClient.Builder builder) {
         super.setOkHttpClientDefaults(builder);
+        builder.addInterceptor(com.archos.medialib.ServiceCalls.watch());
         if (CACHE && mCache != null) {
             builder.cache(mCache).addNetworkInterceptor(new ScraperCache.CacheInterceptor());
             if (log.isTraceEnabled()) {
