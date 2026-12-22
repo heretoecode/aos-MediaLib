@@ -14,6 +14,7 @@
 
 package com.archos.mediacenter.utils.introdb;
 
+import android.annotation.SuppressLint;
 import android.content.Context;
 
 import com.archos.mediascraper.ScraperCache;
@@ -42,6 +43,8 @@ public class IntroDbAppApiHelper
 
     private static final Logger log = LoggerFactory.getLogger(IntroDbAppApiHelper.class);
 
+    @SuppressLint("StaticFieldLeak") // the app itself, which lives as long as the process
+    private static volatile Context sApp;
     private static volatile IntroDbAppApiHelper sInstance;
 
     private static final String API_BASE_URL = "https://api.introdb.app/";
@@ -81,14 +84,14 @@ public class IntroDbAppApiHelper
         baseUrl = API_BASE_URL;
     }
 
+    /** Remembers the app, for the shared disk cache. The client itself is made by the first request, on its worker:
+     *  making it as the player opened held the player's first picture up. */
     public static void init(Context context)
     {
-        synchronized (IntroDbAppApiHelper.class)
-        {
-            sInstance = new IntroDbAppApiHelper(ScraperCache.getCache(context.getApplicationContext()));
-        }
+        sApp = context.getApplicationContext();
     }
 
+    /** Without {@link #init} the client has no disk cache. */
     public static IntroDbAppApiHelper getInstance()
     {
         if (sInstance == null)
@@ -96,7 +99,10 @@ public class IntroDbAppApiHelper
             synchronized (IntroDbAppApiHelper.class)
             {
                 if (sInstance == null)
-                    sInstance = new IntroDbAppApiHelper(null);
+                {
+                    Context app = sApp;
+                    sInstance = new IntroDbAppApiHelper(app == null ? null : ScraperCache.getCache(app));
+                }
             }
         }
         return sInstance;
