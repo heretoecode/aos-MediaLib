@@ -1371,9 +1371,9 @@ public class VideoProvider extends ContentProvider implements DefaultLifecycleOb
 
                 Uri uri = updateDatabase(bitmap);
                 if (uri != null) {
-                    OutputStream thumbOut = mCr.openOutputStream(uri);
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 85, thumbOut);
-                    thumbOut.close();
+                    try (OutputStream thumbOut = mCr.openOutputStream(uri)) {
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 85, thumbOut);
+                    }
                     if (log.isDebugEnabled()) log.debug("ThumbRequest written bitmap");
 
                     ContentValues values = new ContentValues();

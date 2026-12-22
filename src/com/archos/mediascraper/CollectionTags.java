@@ -125,7 +125,7 @@ public class CollectionTags implements Parcelable {
         if (image != null)
             image.download(context);
         else
-            if (log.isDebugEnabled()) log.debug("downloadPoster: image is null for {}, url {}", mTitle, image.getLargeUrl());
+            if (log.isDebugEnabled()) log.debug("downloadPoster: no poster for {}", mTitle);
     }
 
     public void downloadBackdrop(Context context) {
@@ -133,7 +133,7 @@ public class CollectionTags implements Parcelable {
         if (image != null)
             image.download(context);
         else
-            if (log.isDebugEnabled()) log.debug("downloadBackdrop: image is null for {}, url {}", mTitle, image.getLargeUrl());
+            if (log.isDebugEnabled()) log.debug("downloadBackdrop: no backdrop for {}", mTitle);
     }
 
     public final void downloadAllImages(Context context) {
@@ -159,11 +159,13 @@ public class CollectionTags implements Parcelable {
         if (forceUpdate) { // we know that the entry exists, this is an update
             cop = ContentProviderOperation.newUpdate(ScraperStore.MovieCollections.URI.BASE).withSelection(WHERE_ID, new String[]{String.valueOf(mId)});
         } else { // let's see if this is an update or new entry
-            Cursor c = cr.query(ScraperStore.MovieCollections.URI.BASE, PROJECTION_ID, WHERE_ID,
-                    new String[]{String.valueOf(mId)}, null);
-            if (c != null) { // entry exists this is an update
+            boolean exists;
+            try (Cursor c = cr.query(ScraperStore.MovieCollections.URI.BASE, PROJECTION_ID, WHERE_ID,
+                    new String[]{String.valueOf(mId)}, null)) {
+                exists = c != null && c.moveToFirst();
+            }
+            if (exists) { // entry exists this is an update
                 cop = ContentProviderOperation.newUpdate(ScraperStore.MovieCollections.URI.BASE).withSelection(WHERE_ID, new String[]{String.valueOf(mId)});
-                c.close();
             } else { // entry does not exist this is an insert
                 cop = ContentProviderOperation.newInsert(ScraperStore.MovieCollections.URI.BASE);
                 cop.withValue(ScraperStore.MovieCollections.ID, mId);

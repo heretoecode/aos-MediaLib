@@ -1288,33 +1288,40 @@ public class TraktService extends Service implements DefaultLifecycleObserver {
     // TODO check if I need to sync with delta time (if there is really a use case) cf. improvements
     // TODO check the sync calls and getFlagsFromTraktLastActivity
 
+    private static long seconds(OffsetDateTime date) {
+        return date != null ? date.toEpochSecond() : 0;
+    }
+
     private int getFlagsFromTraktLastActivity(Trakt.Result result, long movieTime, long showTime) {
         int flag = 0;
         if (log.isDebugEnabled()) log.debug("getFlagsFromTraktLastActivity: getLastActivity input is flag={}, movieTime={}, showTime={}", flag, movieTime, showTime);
         if (result != null && result.status == Trakt.Status.SUCCESS &&
                 result.objType == Trakt.Result.ObjectType.LAST_ACTIVITY) {
             LastActivities2 lastActivity = (LastActivities2) result.obj;
-            if (log.isDebugEnabled()) log.debug("lastActivity: movie: {} vs {}", lastActivity.movies.watched_at.toEpochSecond(), movieTime);
-            if (lastActivity.movies.watched_at.toEpochSecond()> movieTime) { // new fully watched videos more recent than last sync movies
+            // An account that has never watched, or never paused, a film or an episode has no date there
+            long moviesWatched = seconds(lastActivity.movies.watched_at);
+            long episodesWatched = seconds(lastActivity.episodes.watched_at);
+            if (log.isDebugEnabled()) log.debug("lastActivity: movie: {} vs {}", moviesWatched, movieTime);
+            if (moviesWatched > movieTime) { // new fully watched videos more recent than last sync movies
                 if (log.isDebugEnabled()) log.debug("getFlagsFromTraktLastActivity: new activity watched on movies on trakt side detected");
                 flag |= FLAG_SYNC_TO_DB_WATCHED | FLAG_SYNC_MOVIES; // need to sync watched states and movies
             }
-            if (log.isDebugEnabled()) log.debug("lastActivity: show: {} vs {}", lastActivity.episodes.watched_at.toEpochSecond(), showTime);
-            if (lastActivity.episodes.watched_at.toEpochSecond()>showTime) { // new fully watched videos more recent than last sync shows
+            if (log.isDebugEnabled()) log.debug("lastActivity: show: {} vs {}", episodesWatched, showTime);
+            if (episodesWatched > showTime) { // new fully watched videos more recent than last sync shows
                 if (log.isDebugEnabled()) log.debug("getFlagsFromTraktLastActivity: new activity watched on shows on trakt side detected");
                 flag |= FLAG_SYNC_TO_DB_WATCHED | FLAG_SYNC_SHOWS; // need to sync watched states and shows
             }
 
             // Compare resume activity to the resume download watermark, not watched-state watermarks.
             long lastProgressSyncUtcSeconds = mPreferences.getLong(PREFERENCE_TRAKT_LAST_TIME_SYNC_TO_DB_PROGRESS, 1);
-            if (lastActivity.movies.paused_at.toEpochSecond() > lastProgressSyncUtcSeconds ||
-                    lastActivity.episodes.paused_at.toEpochSecond() > lastProgressSyncUtcSeconds) { // new resume points more recent than last sync
+            if (seconds(lastActivity.movies.paused_at) > lastProgressSyncUtcSeconds ||
+                    seconds(lastActivity.episodes.paused_at) > lastProgressSyncUtcSeconds) { // new resume points more recent than last sync
                 if (log.isDebugEnabled()) log.debug("getFlagsFromTraktLastActivity: new activity on progress on trakt side detected either for movie or show");
                 flag |= FLAG_SYNC_PROGRESS; // need to sync resume points
             }
             // save last time in preference - discriminate between watched and paused_at (resume points)
             SharedPreferences.Editor editor = PreferenceManager.getDefaultSharedPreferences(TraktService.this).edit();
-            editor.putLong(PREFERENCE_TRAKT_LAST_ACTIVITY, lastActivity.all.toEpochSecond());
+            editor.putLong(PREFERENCE_TRAKT_LAST_ACTIVITY, seconds(lastActivity.all));
 
             // Movies: watched and paused timestamps
             if (lastActivity.movies.watched_at != null) {
@@ -1323,7 +1330,7 @@ public class TraktService extends Service implements DefaultLifecycleObserver {
             if (lastActivity.movies.paused_at != null) {
                 editor.putLong(PREFERENCE_TRAKT_LAST_ACTIVITY_MOVIE_PAUSED, lastActivity.movies.paused_at.toEpochSecond());
             }
-            editor.putLong(PREFERENCE_TRACK_LAST_ACTIVITY_MOVIE, lastActivity.movies.watched_at.toEpochSecond());
+            editor.putLong(PREFERENCE_TRACK_LAST_ACTIVITY_MOVIE, moviesWatched);
 
             // Episodes: watched and paused timestamps
             if (lastActivity.episodes.watched_at != null) {
@@ -1332,7 +1339,7 @@ public class TraktService extends Service implements DefaultLifecycleObserver {
             if (lastActivity.episodes.paused_at != null) {
                 editor.putLong(PREFERENCE_TRAKT_LAST_ACTIVITY_EPISODE_PAUSED, lastActivity.episodes.paused_at.toEpochSecond());
             }
-            editor.putLong(PREFERENCE_TRAKT_LAST_ACTIVITY_EPISODE, lastActivity.episodes.watched_at.toEpochSecond());
+            editor.putLong(PREFERENCE_TRAKT_LAST_ACTIVITY_EPISODE, episodesWatched);
 
             //editor.putLong(PREFERENCE_TRAKT_LAST_ACTIVITY_LIST, lastActivity.lists.updated_at.toEpochSecond());
             editor.putLong(PREFERENCE_TRAKT_LAST_ACTIVITY_TIME_CHECKED_UTC, System.currentTimeMillis() / 1000L);

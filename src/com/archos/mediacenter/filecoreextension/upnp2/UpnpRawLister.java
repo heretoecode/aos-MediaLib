@@ -15,6 +15,7 @@
 package com.archos.mediacenter.filecoreextension.upnp2;
 
 import android.net.Uri;
+import android.os.SystemClock;
 
 import com.archos.filecorelibrary.FileUtils;
 import com.archos.filecorelibrary.MetaFile2;
@@ -53,7 +54,9 @@ import java.util.List;
 public class UpnpRawLister extends RawLister  {
 
     private static final Logger log = LoggerFactory.getLogger(UpnpRawLister.class);
+    static final long ANSWER_TIMEOUT_MS = 30000;
     private final Object mLock;
+    private boolean mAnswered;
 
     /**
      * The static part of our Upnp stuff
@@ -107,22 +110,23 @@ public class UpnpRawLister extends RawLister  {
     }
 
     public void listFiles(final Device device, final String containerId) {
+        synchronized (mLock) {
+            mAnswered = false;
+        }
         if (log.isDebugEnabled()) log.debug("listFiles {}  containerId={}", device, containerId);
         Service service = device.findService(new UDAServiceId("ContentDirectory"));
         int ready = mUpnpServiceManager.execute(new Browse(service, containerId, BrowseFlag.DIRECT_CHILDREN) {
             @Override
             public void failure(ActionInvocation arg0, UpnpResponse arg1, String arg2) {
                 log.warn("failure on {} response {}, {}", arg0, arg1, arg2);
-                synchronized (mLock) {
-                    mLock.notify();
-                }
+                answered();
             }
             @Override
             public void updateStatus(Status status) {}
 
             @Override
             public void received(ActionInvocation action, final DIDLContent content) {
-                mFiles = new ArrayList<>();
+                ArrayList<MetaFile2> files = new ArrayList<>();
 
                 // Add all the directories
                 for (Container container : content.getContainers()){
@@ -131,7 +135,7 @@ public class UpnpRawLister extends RawLister  {
                         try {
                             encodedId = URLEncoder.encode(container.getId(), "UTF-8");
                         } catch (UnsupportedEncodingException e) {/* does not happen, UTF-8 always available... */}
-                        mFiles.add(new UpnpFile2(container.getTitle(), encodedId, mUri));
+                        files.add(new UpnpFile2(container.getTitle(), encodedId, mUri));
                     }
                 }
 
@@ -153,32 +157,53 @@ public class UpnpRawLister extends RawLister  {
                         if (albumArtURI!=null) {
                             thumbUri = Uri.parse(albumArtURI.getValue().toString());
                         }
-                        mFiles.add(new  UpnpFile2(item, mimeType, mUri, path, thumbUri));
+                        files.add(new  UpnpFile2(item, mimeType, mUri, path, thumbUri));
                     }
 
                 }
-                synchronized (mLock) {
-                    mLock.notify();
-                }
+                mFiles = files;
+                answered();
             }
         });
         if (ready == -1)
-            synchronized (mLock) {
-                mLock.notify();
+            answered();
+    }
+
+    private void answered() {
+        synchronized (mLock) {
+            mAnswered = true;
+            mLock.notifyAll();
+        }
+    }
+
+    /**
+     * Waits for the server's answer. The answer can come before the wait starts, and a server that is switched off
+     * half-way never answers at all: either used to leave the waiting thread stuck for good.
+     */
+    private void awaitAnswer() {
+        final long deadline = SystemClock.elapsedRealtime() + ANSWER_TIMEOUT_MS;
+        synchronized (mLock) {
+            while (!mAnswered) {
+                long left = deadline - SystemClock.elapsedRealtime();
+                if (left <= 0) {
+                    log.warn("getFileList: no answer from the media server after {} ms", ANSWER_TIMEOUT_MS);
+                    return;
+                }
+                try {
+                    mLock.wait(left);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
             }
+        }
     }
 
     @Override
     public List<MetaFile2> getFileList() throws IOException, AuthenticationException, SftpException, JSchException {
         if(mDevice!=null) {
             listFiles(mDevice, mContainerId);
-            synchronized (mLock) {
-                try {
-                    mLock.wait();
-                } catch (InterruptedException e) {
-                    e.printStackTrace();
-                }
-            }
+            awaitAnswer();
         }
         return mFiles;
     }

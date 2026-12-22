@@ -91,8 +91,8 @@ public class UpnpListingEngine extends ListingEngine {
 
     public void listFiles(Device device, String containerId) {
         Log.d(TAG, "listFiles " + device + "  containerId=" + containerId);
-        Service service = device.findService(new UDAServiceId("ContentDirectory"));
-        if(device==null) { //return when device is null
+        Service service = device != null ? device.findService(new UDAServiceId("ContentDirectory")) : null;
+        if (service == null) { // the server has gone, or has no folders to show
             mUiHandler.post(new Runnable() {
                 public void run() {
                     if (mListener != null) {

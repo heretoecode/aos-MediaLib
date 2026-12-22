@@ -636,9 +636,11 @@ public class NfoWriter
         if (image != null)
         {
             File file = image.getLargeFileF();
+            if (file == null) // a picture that was never downloaded
+                return;
             Uri from = Uri.parse(file.getAbsolutePath());
             FileEditor editor = FileEditorFactoryWithUpnp.getFileEditorForUrl(from, null);
-            if (from != null && editor.exists())
+            if (editor.exists())
             {
                 if (target != null)
                 {

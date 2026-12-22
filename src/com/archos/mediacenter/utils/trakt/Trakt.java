@@ -248,10 +248,12 @@ public class Trakt {
         }
         public Result waitResult() {
             synchronized (this) {
-                if (!this.ready) {
+                while (!this.ready) {
                     try {
                         this.wait();
                     } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        break;
                     }
                 }
                 return this.result != null ? this.result : Result.getError();

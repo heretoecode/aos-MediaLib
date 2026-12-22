@@ -15,15 +15,11 @@
 package com.archos.medialib;
 
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 
 import androidx.annotation.RequiresApi;
 import android.content.Context;
 import android.os.Build;
 import android.util.Log;
-
-import java.nio.channels.FileLock;
 
 public class LibAvos {
     private static final String TAG = "LibAvos";
@@ -156,89 +152,6 @@ public class LibAvos {
 	    float[] transformAudio(float[] samples);
     }
 
-    static void installExtLibs(Context ctx, boolean armHasNeon) {
-        File extFilesDir = ctx.getExternalFilesDir(null);
-        if (extFilesDir == null)
-            return;
-        String pluginsPath = extFilesDir.getPath() + "/plugins/11";
-
-        /*
-         * replace com.archos.mediacenter.video[aw|ti|rk|free] with com.archos.mediacenter.video
-         * concatenate strings because of the mighty sed.
-         */
-        pluginsPath = pluginsPath.replaceAll("/com.archos.mediacenter."+"video[a-zA-Z0-9]*/", "/com.archos.mediacenter.video/");
-
-        File extLibsDir = new File(pluginsPath);
-        if (DBG) Log.d(TAG, "installExtLibs: check folder: " + extLibsDir);
-
-
-        if (!(extLibsDir.isDirectory() && extLibsDir.canWrite()))
-            return;
-
-        for (File file : extLibsDir.listFiles()) {
-            if (!file.getPath().endsWith(".so"))
-                continue;
-            if ((armHasNeon && file.getPath().endsWith(NO_NEON_SUFFIX + ".so")) ||
-                    (!armHasNeon && !file.getPath().endsWith(NO_NEON_SUFFIX + ".so"))) {
-                file.delete();
-                continue;
-            }
-
-            File outDir = new File(ctx.getFilesDir(), "plugins_11");
-            if (!outDir.exists())
-                outDir.mkdir();
-            String outFileName = outDir.getPath() +"/"+file.getName();
-            /* We need a temporary file otherwise, opening and closing the FileOutputStream will result in an empty file in case the input file has already been deeted */
-            File outFileTmp = new File(outFileName+"_tmp");
-            boolean canDeleteFile = false;
-            try {
-                FileOutputStream out_tmp = new FileOutputStream(outFileTmp);
-                try {
-                    FileLock lockOut = out_tmp.getChannel().lock();
-                    try {
-                        if (file.exists()) {
-                            if (DBG) Log.d(TAG, "Try to import plugins lib "+file.getPath());
-                            FileInputStream in = new FileInputStream(file);
-                            File outFile = new File(outFileName);
-                            FileOutputStream out = new FileOutputStream(outFile);
-                            try {
-                                byte[] buffer = new byte[16*1024];
-                                int read;
-                                if (DBG) Log.d(TAG, "Importing plugins lib "+file.getPath());
-                                while ((read = in.read(buffer)) != -1)
-                                    out.write(buffer, 0, read);
-                                canDeleteFile = true;
-                            } catch (Exception e) {
-                                if (DBG) Log.d(TAG, "Error Copy");
-                            } finally {
-                                in.close();
-                                out.flush();
-                                out.close();
-                            }
-                        } else {
-                            if (DBG) Log.d(TAG, "plugins lib "+file.getPath()+" is not there anymore");
-                        }
-                    } catch (Exception e) {
-                        if (DBG) Log.d(TAG, "Error file in");
-                    } finally {
-                        if (canDeleteFile) file.delete();
-                        lockOut.release();
-                    }
-                } catch (Exception e) {
-                    if (DBG) Log.d(TAG, "Error lock out");
-                    e.printStackTrace();
-                } finally {
-                    out_tmp.close();
-                }
-            } catch (Exception e) {
-                if (DBG) Log.d(TAG, "Error file out");
-                e.printStackTrace();
-            } finally {
-                if (outFileTmp.exists()) outFileTmp.delete();
-            }
-        }
-    }
-
     static boolean loadLibrary(Context ctx, String lib, boolean hasNeon, boolean tryExternLib) {
         if (!hasNeon)
             lib = lib + NO_NEON_SUFFIX;
@@ -312,9 +225,6 @@ public class LibAvos {
                 armHasNeon = false;
             }
         } catch (Exception ule) {};
-
-        //We do not need to use any external codec packs
-        //installExtLibs(ctx, armHasNeon);
 
         NativeTrustRoots.initialize(ctx);
         loadLibrary(ctx, "dav1d", armHasNeon, false);

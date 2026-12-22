@@ -22,7 +22,6 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
-import android.database.DatabaseUtils;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteException;
 import android.graphics.Bitmap;
@@ -96,62 +95,38 @@ public final class VideoStore {
             String whereR = VideoStore.MediaColumns.DATA + " = ?";
             String[] whereRArgs = { mediaDbPath };
 
-            Cursor cursor = context.getContentResolver().query(VideoStore.Video.Media.EXTERNAL_CONTENT_URI,
-                    new String[] { VideoStore.MediaColumns.DATA }, whereR, whereRArgs, null);
-
-            if (DBG) Log.d(TAG, "requestIndexing: VideoStore.MediaColumns cursor dump " + DatabaseUtils.dumpCursorToString(cursor));
-            if (cursor.getCount() > 0) { // video present in VideoStore
+            final ContentResolver resolver = context.getContentResolver();
+            if (isPresent(resolver, VideoStore.Video.Media.EXTERNAL_CONTENT_URI, VideoStore.MediaColumns.DATA,
+                    mediaDbPath)) {
                 if (DBG) Log.d(TAG, "requestIndexing: video present in VideoStore");
                 final ContentValues cvR = new ContentValues(1);
-                String col = VideoStore.Video.VideoColumns.ARCHOS_HIDDEN_BY_USER;
-                cvR.put(col, 0);
-                context.getContentResolver().update(VideoStore.Video.Media.EXTERNAL_CONTENT_URI, cvR, whereR, whereRArgs);
+                cvR.put(VideoStore.Video.VideoColumns.ARCHOS_HIDDEN_BY_USER, 0);
+                resolver.update(VideoStore.Video.Media.EXTERNAL_CONTENT_URI, cvR, whereR, whereRArgs);
             }
             else { // video not present in VideoStore -> check if video present in Android MediaStore
-                if (DBG) Log.d(TAG, "requestIndexing: video not present in VideoStore checking MediaStore");
-                whereR = MediaStoreFilesFileColumnsDATA + " = ?";
-                cursor.close();
                 String volumeName = "external";
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) volumeName = MediaStore.VOLUME_EXTERNAL;
+                boolean inMediaStore = false;
                 try {
-                    cursor = context.getContentResolver().query(MediaStore.Files.getContentUri(volumeName),
-                            new String[] { MediaStoreFilesFileColumnsDATA }, whereR, whereRArgs, null);
+                    inMediaStore = isPresent(resolver, MediaStore.Files.getContentUri(volumeName),
+                            MediaStoreFilesFileColumnsDATA, mediaDbPath);
                 } catch (IllegalArgumentException e) {
                     Log.e(TAG, "requestIndexing: no " + volumeName + " available, caught IllegalArgumentException!!!", e);
                 }
-                if (DBG) Log.d(TAG, "requestIndexing: MediaStore.Files cursor dump " + DatabaseUtils.dumpCursorToString(cursor));
-                final ContentValues cvR = new ContentValues(1);
-
-                Boolean doPopulate = false;
-                if (cursor == null) { // if there is no files in MediaStore cursor can be null
-                    if (DBG) Log.d(TAG, "requestIndexing: video not present in MediaStore, need to populate MediaStore");
-                    doPopulate = true;
-                } else if (cursor.getCount()>0) {
-                    // _id column is an auto-generated primary key managed by the system. it should never be updated manually
-                    if (DBG) Log.d(TAG, "requestIndexing: video present in MediaStore, do nothing");
-                    // video present in MediaStore -> do nothing
-                } else doPopulate = true;
-                if (doPopulate) { // video not present in MediaStore nor in VideoStore, if local file insert it in MediaStore
-                    if (DBG) Log.d(TAG, "requestIndexing: video not present in MediaStore nor in VideoStore");
-
-                    String col = MediaStoreFilesFileColumnsDATA;
+                if (DBG) Log.d(TAG, "requestIndexing: not in VideoStore; in MediaStore: " + inMediaStore);
+                if (!inMediaStore) {
+                    final ContentValues cvR = new ContentValues(1);
                     // Do not try to insert in MediaStore non local files otherwise it crashes on Android>=P
-                    if ("file".equals(uri.getScheme())) {
-                        if (DBG) Log.d(TAG,"requestIndexing: file is local, add it to cvR for insertion in MediaStore");
-                        cvR.put(col, mediaDbPath);
-                    } else {
-                        if (DBG) Log.d(TAG,"requestIndexing: file not local, do not try to add it to cvR for insertion in MediaStore");
-                    }
+                    if ("file".equals(uri.getScheme()))
+                        cvR.put(MediaStoreFilesFileColumnsDATA, mediaDbPath);
                     // in any case add the file to MediaStore since not present
-                    if (DBG) Log.d(TAG,"requestIndexing: mediaDbPath=" + mediaDbPath + ",inserting in MediaStore cvR" + cvR);
                     try {
-                        context.getContentResolver().insert(MediaStore.Files.getContentUri("external"), cvR);
+                        resolver.insert(MediaStore.Files.getContentUri("external"), cvR);
                     } catch (IllegalArgumentException e) {
                         Log.e(TAG, "requestIndexing: caught IllegalArgumentException ", e);
                     }
                 }
             }
-            if (cursor != null) cursor.close();
         }
         // time now to index the file
         Intent scanIntent = new Intent();
@@ -184,6 +159,15 @@ public final class VideoStore {
                     });
         }
     }
+
+    /** Whether the store has a row for this path. A store that does not answer has none. */
+    private static boolean isPresent(ContentResolver resolver, Uri store, String column, String path) {
+        try (Cursor found = resolver.query(store, new String[] { column }, column + " = ?", new String[] { path },
+                null)) {
+            return found != null && found.moveToFirst();
+        }
+    }
+
     private static final int ARCHOS_PARAMS_SIZE = 10;
     private static final int ARCHOS_PARAMS_MASK = (1 << ARCHOS_PARAMS_SIZE) - 1;
 

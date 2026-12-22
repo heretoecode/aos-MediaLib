@@ -22,13 +22,17 @@ import com.archos.mediacenter.filecoreextension.upnp2.StreamUriFinder;
 
 import java.io.IOException;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
 /*
     retrieve http uri from upnp uri
  */
 public class UpnpProxy extends Proxy
 {
     private StreamOverHttp mStream;
-    private Uri mNewUri;
+    private static final long ANSWER_TIMEOUT_MS = 45000;
+    private volatile Uri mNewUri;
 
     protected UpnpProxy(Uri uri)
     {
@@ -40,7 +44,7 @@ public class UpnpProxy extends Proxy
     }
     protected Uri start()
     {
-        final Object lock = new Object();
+        final CountDownLatch answered = new CountDownLatch(1);
         new Thread() {
             public void run()
             {
@@ -51,37 +55,28 @@ public class UpnpProxy extends Proxy
                     @Override public void onUriFound(Uri uri)
                     {
                         mNewUri = uri;
-
-                        synchronized (lock)
-                        {
-                            lock.notify();
-                        }
+                        answered.countDown();
+                        Looper.myLooper().quitSafely();
                     }
 
                     @Override public void onError()
                     {
-
-                        synchronized (lock)
-                        {
-                            lock.notify();
-                        }
+                        answered.countDown();
+                        Looper.myLooper().quitSafely();
                     }
                 });
                 StreamUriFinder.start();
                 Looper.loop();
             }
         }.start();
-        synchronized (lock)
+        try
         {
-            try
-            {
-                if (mNewUri == null)
-                    lock.wait();
-            }
-            catch (InterruptedException e)
-            {
-                e.printStackTrace();
-            }
+            // The answer can come before the wait starts, or never (server switched off): neither may hang playback
+            answered.await(ANSWER_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        }
+        catch (InterruptedException e)
+        {
+            Thread.currentThread().interrupt();
         }
         return mNewUri;
     }

@@ -211,7 +211,7 @@ public class ISO639codes {
         if (languageName.equals(code)) {
             // it has not been found thus perhaps it is a missing ISO 639-1 and conversion to ISO 639-3 is needed
             String iso6393Code = convertISO6391ToISO6393(code);
-            if (iso6393Code.startsWith("s_")) {
+            if (iso6393Code != null && iso6393Code.startsWith("s_")) {
                 return iso6393Code; // return exception string (cannot be translated in MediaLib)
             } else {
                 if (iso6393Code != null) {
