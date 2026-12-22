@@ -166,6 +166,7 @@ public class Trakt {
         @Override
         protected void setOkHttpClientDefaults(OkHttpClient.Builder builder) {
             super.setOkHttpClientDefaults(builder);
+            builder.addInterceptor(com.archos.medialib.ServiceCalls.watch());
             // The library writes its in-memory tokens after refreshAccessToken() returns.
             // Serialize that write with other refreshes on this client.
             builder.authenticator((route, response) -> {
