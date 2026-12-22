@@ -1311,6 +1311,32 @@ public class Trakt {
         if (replacingLogin) new TraktService.Client(context, null, false).sync(0);
     }
 
+    /** Users and tags: what a sign-in keeps, for a user who isn't the one watching; nothing is written or synced. */
+    public static java.util.Map<String, Object> signedInSettings(accessToken token) {
+        java.util.Map<String, Object> settings = new java.util.HashMap<>();
+        settings.put(KEY_PLAYBACK_ACCOUNT, java.util.UUID.randomUUID().toString());
+        settings.put(KEY_TRAKT_ACCESS_TOKEN, token.access_token);
+        settings.put(KEY_TRAKT_REFRESH_TOKEN, token.refresh_token);
+        settings.put(KEY_TRAKT_ACCOUNT_LOCKED, false);
+        settings.put(KEY_TRAKT_SYNC_COLLECTION, false);
+        return settings;
+    }
+
+    /** Users and tags: every switch off, so a new user sends Trakt nothing until they turn one on. */
+    public static java.util.Map<String, Object> switchesOff() {
+        java.util.Map<String, Object> settings = new java.util.HashMap<>();
+        settings.put(KEY_TRAKT_LIVE_SCROBBLING, false);
+        settings.put(KEY_TRAKT_SYNC_COLLECTION, false);
+        settings.put(KEY_TRAKT_SYNC_RESUME, false);
+        settings.put(KEY_TRAKT_SYNC_FLAG, 0);
+        return settings;
+    }
+
+    /** Users and tags: another user's account (or none) is in place; answers still on their way are the old one's. */
+    public static synchronized void accountChanged() {
+        sLoginGeneration++;
+    }
+
     public static String getAccessTokenFromPreferences(SharedPreferences pref) {
         return pref.getString(KEY_TRAKT_ACCESS_TOKEN, null);
     }

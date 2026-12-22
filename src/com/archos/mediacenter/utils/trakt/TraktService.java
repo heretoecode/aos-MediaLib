@@ -486,7 +486,9 @@ public class TraktService extends Service implements DefaultLifecycleObserver {
         cr.update(VideoStore.Video.Media.EXTERNAL_CONTENT_URI, values,
                 "watch_session IS NOT NULL OR watch_revision>0", null);
         String account = Trakt.playbackAccount(mPreferences);
-        cr.delete(PlaybackWatched.PENDING, "account IS NOT ?", new String[]{account == null ? "" : account});
+        // Users and tags: what waits for another user's account stays; it goes up when they are next watching.
+        cr.delete(PlaybackWatched.PENDING, "account IS NOT ? AND NOT EXISTS (SELECT 1 FROM viewer_progress)",
+                new String[]{account == null ? "" : account});
         values.clear();
         values.putNull(VideoStore.Video.VideoColumns.RESUME_ACCOUNT);
         values.put(VideoStore.Video.VideoColumns.ARCHOS_TRAKT_RESUME, 0);

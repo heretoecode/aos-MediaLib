@@ -1249,6 +1249,41 @@ public class VideoProvider extends ContentProvider implements DefaultLifecycleOb
         return result;
     }
 
+    /** Users and tags: who is watching ({@link ViewerProgress}). Answers with who it was before. */
+    @Override
+    public Bundle call(String method, String argument, Bundle extras) {
+        if (!ViewerProgress.CALL.equals(method))
+            return super.call(method, argument, extras);
+        if (Binder.getCallingUid() != Process.myUid())
+            throw new SecurityException("Only Supernova chooses who is watching");
+        SQLiteDatabase db = mDbHolder.get();
+        Bundle answer = new Bundle();
+        answer.putLong(ViewerProgress.VIEWER, ViewerProgress.now(db));
+        if (extras == null)
+            return answer;
+        boolean changed = false;
+        if (extras.containsKey(ViewerProgress.COPY_FROM)) {
+            ViewerProgress.copy(db, extras.getString(ViewerProgress.COPY_FROM),
+                    extras.getString(ViewerProgress.COPY_TO));
+        }
+        if (extras.containsKey(ViewerProgress.WATCHED_BY)) {
+            ViewerProgress.watched(db, extras.getLongArray(ViewerProgress.WATCHED_BY),
+                    extras.getLongArray(ViewerProgress.FILES));
+        }
+        if (extras.containsKey(ViewerProgress.VIEWER))
+            changed = ViewerProgress.show(db, extras.getLong(ViewerProgress.VIEWER));
+        if (extras.containsKey(ViewerProgress.ONLY)) {
+            ViewerProgress.only(db, extras.getLong(ViewerProgress.ONLY));
+        }
+        if (extras.containsKey(ViewerProgress.FORGET)) {
+            ViewerProgress.forget(db, extras.getLong(ViewerProgress.FORGET));
+            changed = true;
+        }
+        if (changed)
+            notifyAllContentUri();
+        return answer;
+    }
+
     /**
      * Instances of this class are created and put in a queue to be executed sequentially to see if
      * it needs to (re)generate the thumbnails.

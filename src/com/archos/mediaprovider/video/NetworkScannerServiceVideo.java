@@ -989,6 +989,7 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                 .putExtra("removed", removed)
                 .putExtra("sources_total", sources)
                 .putExtra("batch_id", batch)
+                .putExtra("source_port", root.getPort())
                 .putExtra("source_location", (root.getHost() == null ? "" : root.getHost()) +
                                                  (root.getPath() == null ? "" : root.getPath()));
             event.putExtra("source_kind", root.getScheme());

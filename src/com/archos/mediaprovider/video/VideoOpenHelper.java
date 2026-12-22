@@ -47,7 +47,7 @@ public class VideoOpenHelper extends SQLiteOpenHelper {
     // that is what onCreate creates
     private static final int DATABASE_CREATE_VERSION = 36; // initial version for v1.0 of nova (archos was 10)
     // that is the current version
-    private static final int DATABASE_VERSION = 66;
+    private static final int DATABASE_VERSION = 67;
     private static final String DATABASE_NAME = "media-v64.db";
 
     // (Integer.MAX_VALUE / 2) rounded to human readable form
@@ -2248,6 +2248,9 @@ public class VideoOpenHelper extends SQLiteOpenHelper {
         }
         if (oldVersion < 66 && newVersion >= 66) {
             installPageIndexes(db);
+        }
+        if (oldVersion < 67 && newVersion >= 67) {
+            ViewerProgress.install(db);
         }
     }
 

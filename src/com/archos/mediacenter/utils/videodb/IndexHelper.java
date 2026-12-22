@@ -399,6 +399,11 @@ public class IndexHelper implements LoaderManager.LoaderCallbacks<Cursor>, Loade
         }
     }
 
+    /** Users and tags: what the player has just written lands before somebody else's progress takes its place. */
+    public static void awaitWrites() throws Exception {
+        VIDEO_INFO_WRITER.submit(() -> {}).get(15, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
     public void writeVideoInfo(VideoDbInfo videoInfo, boolean exportDb) {
         writeVideoInfo(videoInfo, exportDb, null);
     }
