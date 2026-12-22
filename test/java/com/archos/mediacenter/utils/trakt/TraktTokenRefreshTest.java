@@ -250,6 +250,31 @@ public class TraktTokenRefreshTest {
     }
 
     @Test
+    public void aSignInRenewedWhileAnotherUserTookOverGoesWhereTheirsIsKept() {
+        java.util.List<java.util.Map<String, Object>> kept = new java.util.ArrayList<>();
+        Trakt.keepRenewed((spent, renewed) -> {
+            assertTrue(spent.test("old-refresh"));
+            assertFalse(spent.test("other-refresh"));
+            kept.add(renewed);
+        });
+        try {
+            Trakt.MyTraktV2 client = client(200, () -> {
+                pref.edit().putString(Trakt.KEY_TRAKT_ACCESS_TOKEN, "other-access")
+                        .putString(Trakt.KEY_TRAKT_REFRESH_TOKEN, "other-refresh").commit();
+                Trakt.accountChanged();
+            });
+            assertThrows(IOException.class, () -> authenticate(client));
+        } finally {
+            Trakt.keepRenewed(null);
+        }
+        assertEquals(1, kept.size());
+        assertEquals("new-access", kept.get(0).get(Trakt.KEY_TRAKT_ACCESS_TOKEN));
+        assertEquals("new-refresh", kept.get(0).get(Trakt.KEY_TRAKT_REFRESH_TOKEN));
+        assertEquals("other-access", Trakt.getAccessTokenFromPreferences(pref));
+        assertEquals("other-refresh", pref.getString(Trakt.KEY_TRAKT_REFRESH_TOKEN, null));
+    }
+
+    @Test
     public void rejectedFallbackCannotClearReplacementLoginOrPrompt() {
         Trakt.MyTraktV2 client = client(400, this::replaceLogin);
         new Trakt(app, client).exec(client.sync().lastActivities2());

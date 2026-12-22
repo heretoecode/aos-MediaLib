@@ -28,6 +28,7 @@ import com.archos.mediacenter.utils.trakt.TraktAPI.MovieWatchingParam;
 import com.archos.mediacenter.utils.trakt.TraktAPI.ShowWatchingParam;
 import com.archos.mediacenter.utils.videodb.VideoDbInfo;
 import com.archos.medialib.R;
+import com.archos.medialib.SealedText;
 import com.archos.mediaprovider.video.VideoStore;
 import com.archos.mediascraper.AutoScrapeService;
 import com.uwetrottmann.trakt5.TraktV2;
@@ -119,7 +120,7 @@ public class Trakt {
     public static final String LIBRARY_COLLECTION = "collection";
     public static final String LIBRARY_WATCHED = "watched";
     public static final String LIBRARIES[] = new String[]{LIBRARY_COLLECTION, LIBRARY_WATCHED};
-    private static final String KEY_TRAKT_REFRESH_TOKEN = "trakt_refresh_token";
+    public static final String KEY_TRAKT_REFRESH_TOKEN = "trakt_refresh_token";
     public static final String KEY_TRAKT_USER = "trakt_user";
     public static final String KEY_TRAKT_SHA1 = "trakt_sha1";
     public static final String KEY_TRAKT_ACCESS_TOKEN = "trakt_access_token";
@@ -188,28 +189,63 @@ public class Trakt {
                 checkRefreshOwner(pref, refreshToken);
             }
             retrofit2.Response<AccessToken> response = super.refreshAccessToken(refreshToken);
+            AccessToken body = response.isSuccessful() ? response.body() : null;
             synchronized (Trakt.class) {
-                checkRefreshOwner(pref, refreshToken);
-                AccessToken body = response.body();
-                if (response.isSuccessful() && body != null) {
-                    accessToken(body.access_token);
-                    refreshToken(body.refresh_token);
-                    pref.edit().putString(KEY_TRAKT_ACCESS_TOKEN, body.access_token)
-                            .putString(KEY_TRAKT_REFRESH_TOKEN, body.refresh_token).apply();
+                if (owns(pref, refreshToken)) {
+                    if (body != null) {
+                        accessToken(body.access_token);
+                        refreshToken(body.refresh_token);
+                        pref.edit().putString(KEY_TRAKT_ACCESS_TOKEN, SealedText.seal(body.access_token))
+                                .putString(KEY_TRAKT_REFRESH_TOKEN, SealedText.seal(body.refresh_token)).apply();
+                    }
+                    return response;
                 }
             }
-            return response;
+            if (body != null) {
+                keepForItsOwner(refreshToken, body);
+            }
+            throw new SessionChangedException();
         }
 
         private void checkRefreshOwner(SharedPreferences pref, String refreshToken) throws SessionChangedException {
-            if (loginGeneration != sLoginGeneration || refreshToken == null
-                    || !refreshToken.equals(pref.getString(KEY_TRAKT_REFRESH_TOKEN, null))) {
+            if (!owns(pref, refreshToken)) {
                 throw new SessionChangedException();
+            }
+        }
+
+        private boolean owns(SharedPreferences pref, String refreshToken) {
+            return loginGeneration == sLoginGeneration && refreshToken != null
+                    && refreshToken.equals(SealedText.open(pref.getString(KEY_TRAKT_REFRESH_TOKEN, null)));
+        }
+
+        /**
+         * Users and tags: somebody else started watching while Trakt renewed this sign-in. The old token is spent, so
+         * the new one goes to where its user's settings are kept, or they would have to sign in again.
+         */
+        private void keepForItsOwner(String refreshToken, AccessToken renewed) {
+            RenewedElsewhere keeper = sRenewedElsewhere;
+            if (keeper != null) {
+                java.util.Map<String, Object> tokens = new java.util.HashMap<>();
+                tokens.put(KEY_TRAKT_ACCESS_TOKEN, SealedText.seal(renewed.access_token));
+                tokens.put(KEY_TRAKT_REFRESH_TOKEN, SealedText.seal(renewed.refresh_token));
+                keeper.keep(kept -> refreshToken.equals(SealedText.open(kept)), tokens);
             }
         }
     }
 
     private static class SessionChangedException extends IOException {}
+
+    /** Keeps a renewed sign-in for a user who isn't watching any more. */
+    public interface RenewedElsewhere {
+        /** {@code spent} knows the {@link #KEY_TRAKT_REFRESH_TOKEN} it was renewed from; called on a worker. */
+        void keep(java.util.function.Predicate<String> spent, java.util.Map<String, Object> renewed);
+    }
+
+    private static volatile RenewedElsewhere sRenewedElsewhere;
+
+    public static void keepRenewed(RenewedElsewhere keeper) {
+        sRenewedElsewhere = keeper;
+    }
 
     private static MyTraktV2 sSharedClient;
     private final MyTraktV2 mTraktV2;
@@ -318,7 +354,7 @@ public class Trakt {
             SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(ArchosUtils.getGlobalContext());
             sSharedClient = new MyTraktV2(API_KEY, API_SECRET, REDIRECT_URI);
             sSharedClient.accessToken(getAccessTokenFromPreferences(pref));
-            sSharedClient.refreshToken(pref.getString(KEY_TRAKT_REFRESH_TOKEN, null));
+            sSharedClient.refreshToken(SealedText.open(pref.getString(KEY_TRAKT_REFRESH_TOKEN, null)));
         }
         return sSharedClient;
     }
@@ -1281,7 +1317,7 @@ public class Trakt {
     @Deprecated
     public static synchronized void setAccessToken(SharedPreferences pref, String token) {
         sLoginGeneration++;
-        Editor editor = pref.edit().putString(KEY_TRAKT_ACCESS_TOKEN, token);
+        Editor editor = pref.edit().putString(KEY_TRAKT_ACCESS_TOKEN, SealedText.seal(token));
         if (token == null) editor.remove(KEY_TRAKT_REFRESH_TOKEN);
         editor.apply();
     }
@@ -1289,14 +1325,14 @@ public class Trakt {
     @Deprecated
     public static synchronized void setRefreshToken(SharedPreferences pref, String token) {
         sLoginGeneration++;
-        pref.edit().putString(KEY_TRAKT_REFRESH_TOKEN, token).apply();
+        pref.edit().putString(KEY_TRAKT_REFRESH_TOKEN, SealedText.seal(token)).apply();
     }
 
     /** Complete an explicit OAuth login. Replacing an existing link starts a fresh sync. */
     public static synchronized void completeSignIn(Context context, accessToken token) {
         SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(context);
         Editor editor = pref.edit();
-        boolean replacingLogin = getAccessTokenFromPreferences(pref) != null;
+        boolean replacingLogin = pref.contains(KEY_TRAKT_ACCESS_TOKEN);
         if (replacingLogin) {
             clearTraktSyncState(editor);
             editor.remove(TraktService.PREFERENCE_TRAKT_FIRST_SYNC_DONE);
@@ -1304,8 +1340,8 @@ public class Trakt {
         }
         sLoginGeneration++;
         editor.putString(KEY_PLAYBACK_ACCOUNT, java.util.UUID.randomUUID().toString());
-        editor.putString(KEY_TRAKT_ACCESS_TOKEN, token.access_token)
-                .putString(KEY_TRAKT_REFRESH_TOKEN, token.refresh_token)
+        editor.putString(KEY_TRAKT_ACCESS_TOKEN, SealedText.seal(token.access_token))
+                .putString(KEY_TRAKT_REFRESH_TOKEN, SealedText.seal(token.refresh_token))
                 .putBoolean(KEY_TRAKT_ACCOUNT_LOCKED, false)
                 .putBoolean(KEY_TRAKT_SYNC_COLLECTION, false)
                 .apply();
@@ -1316,8 +1352,8 @@ public class Trakt {
     public static java.util.Map<String, Object> signedInSettings(accessToken token) {
         java.util.Map<String, Object> settings = new java.util.HashMap<>();
         settings.put(KEY_PLAYBACK_ACCOUNT, java.util.UUID.randomUUID().toString());
-        settings.put(KEY_TRAKT_ACCESS_TOKEN, token.access_token);
-        settings.put(KEY_TRAKT_REFRESH_TOKEN, token.refresh_token);
+        settings.put(KEY_TRAKT_ACCESS_TOKEN, SealedText.seal(token.access_token));
+        settings.put(KEY_TRAKT_REFRESH_TOKEN, SealedText.seal(token.refresh_token));
         settings.put(KEY_TRAKT_ACCOUNT_LOCKED, false);
         settings.put(KEY_TRAKT_SYNC_COLLECTION, false);
         return settings;
@@ -1339,7 +1375,7 @@ public class Trakt {
     }
 
     public static String getAccessTokenFromPreferences(SharedPreferences pref) {
-        return pref.getString(KEY_TRAKT_ACCESS_TOKEN, null);
+        return SealedText.open(pref.getString(KEY_TRAKT_ACCESS_TOKEN, null));
     }
 
     public static boolean isTraktV1Enabled(Context context, SharedPreferences pref) {
@@ -1347,7 +1383,19 @@ public class Trakt {
     }
 
     public static boolean isTraktV2Enabled(Context context, SharedPreferences pref) {
-        return pref.getBoolean("supernova_integration_trakt",true)&&getAccessTokenFromPreferences(pref)!=null;
+        return pref.getBoolean("supernova_integration_trakt",true)&&isSignedIn(pref);
+    }
+
+    /** Whether there is an account, without opening its token: any thread may ask. */
+    public static boolean isSignedIn(SharedPreferences pref) {
+        return SealedText.there(pref.getString(KEY_TRAKT_ACCESS_TOKEN, null));
+    }
+
+    /** Off the main thread: a sign-in kept before 0.161 is sealed, and this one is open before Trakt is asked. */
+    public static synchronized void makeReady(Context context) {
+        SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(context);
+        SealedText.sealOld(pref, KEY_TRAKT_ACCESS_TOKEN, KEY_TRAKT_REFRESH_TOKEN);
+        getAccessTokenFromPreferences(pref);
     }
 
     public static boolean isLiveScrobblingEnabled(SharedPreferences pref) {
