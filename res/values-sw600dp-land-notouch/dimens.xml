@@ -16,9 +16,6 @@
 
 <resources>
     <!-- ============ COVER ROLL ============ -->
-    <dimen name="MessageBox_width">300dip</dimen>
-    <dimen name="MessageBox_fontsize">17dip</dimen>
-    <dimen name="ContentLabel_fontsize">26dip</dimen>
     <dimen name="cover_description_floating_large">28px</dimen> <!-- no dip, because not used in framework but in texture bitmaps -->
     <dimen name="cover_description_floating_medium">23px</dimen> <!-- no dip, because not used in framework but in texture bitmaps -->
     <dimen name="cover_description_floating_small">20px</dimen> <!-- no dip, because not used in framework but in texture bitmaps -->

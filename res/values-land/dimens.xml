@@ -16,7 +16,6 @@
 
 <resources>
     <!-- ============ COVER ROLL ============ -->
-    <dimen name="MessageBox_width">300dip</dimen>
     
     <dimen name="musicplayer_album_art_size">250dip</dimen>
 </resources>

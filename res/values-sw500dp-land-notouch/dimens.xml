@@ -16,9 +16,6 @@
 
 <resources>
     <!-- ============ COVER ROLL ============ -->
-<dimen name="MessageBox_width">225dip</dimen>
-<dimen name="MessageBox_fontsize">12dip</dimen>
-<dimen name="ContentLabel_fontsize">19dip</dimen>
 <dimen name="cover_description_floating_large">21px</dimen>
 <dimen name="cover_description_floating_medium">17px</dimen>
 <dimen name="cover_description_floating_small">15px</dimen>
