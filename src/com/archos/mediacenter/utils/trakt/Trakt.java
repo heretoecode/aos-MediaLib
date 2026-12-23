@@ -886,6 +886,8 @@ public class Trakt {
                     if (token.isSuccessful() && token.body() != null) return true;
                     rejected = token.code() == 400 || token.code() == 401;
                     log.error("Failed refreshing token code={}", token.code());
+                    // Trakt is only out of order: the sign-in still stands, so nobody is asked to sign in again.
+                    if (!rejected) return false;
                 }
                 synchronized (Trakt.class) {
                     if (!isCurrentLogin()) return false;

@@ -304,12 +304,13 @@ public class TraktTokenRefreshTest {
         assertTrue(prompted());
     }
 
+    /** Supernova R333: Trakt out of order for a moment isn't Trakt signing you out, so nobody is asked anything. */
     @Test
-    public void unavailableRefreshEndpointKeepsCredentialsAndPrompts() {
+    public void unavailableRefreshEndpointKeepsCredentialsAndAsksNothing() {
         Trakt.MyTraktV2 client = client(503, () -> {});
         new Trakt(app, client).exec(client.sync().lastActivities2());
         assertEquals("old-access", Trakt.getAccessTokenFromPreferences(pref));
         assertEquals("old-refresh", pref.getString("trakt_refresh_token", null));
-        assertTrue(prompted());
+        assertFalse(prompted());
     }
 }
