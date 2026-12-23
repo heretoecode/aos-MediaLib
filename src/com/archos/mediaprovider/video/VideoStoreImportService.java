@@ -794,13 +794,9 @@ public class VideoStoreImportService extends Service implements Handler.Callback
     private void processDeleteFileAndVobCallback()
     {
         Cursor c = null;
-        VobHandler mVobHandler;
-        mVobHandler = new VobHandler(this);
-        VobUpdateCallback vobCb = new VobUpdateCallback(mVobHandler);
         SQLiteDatabase db = VideoDb.get(this);
         DeleteFileCallback delCb = new DeleteFileCallback();
         String[] DeleteFileCallbackArgs = null;
-        String[] VobUpdateCallbackArgs = null;
         int cCount = 0;
 
         try
@@ -1011,68 +1007,18 @@ public class VideoStoreImportService extends Service implements Handler.Callback
             }
         }
 
-        // break down the scan in batch of WINDOW_SIZE in order to avoid SQLiteBlobTooBigException: Row too big to fit
-        // into CursorWindow crash
-        // note that the db is being modified during import
-        while (isForeground)
+        try
         {
-            try
-            {
-                c = db.rawQuery("SELECT * FROM vob_insert ORDER BY " + BaseColumns._ID + " ASC LIMIT " + WINDOW_SIZE,
-                                null);
-                cCount = c.getCount();
-                if (log.isDebugEnabled())
-                    log.debug("processDeleteFileAndVobCallback: delete_files new batch fetching window={} -> cursor "
-                                  + "has size {}",
-                              WINDOW_SIZE, cCount);
-                // TOFIX crashes with CursorWindowAllocationException when doing getCount() though rawQuery is paginated
-                // catch it via RuntimeException
-                if (cCount == 0)
-                {
-                    if (log.isDebugEnabled())
-                        log.debug("processDeleteFileAndVobCallback: vob_insert no more data");
-                    break; // break out if no more data
-                }
-                while (c.moveToNext() && isForeground)
-                {
-                    long id = c.getLong(0);
-                    String path = c.getString(1);
-                    if (log.isTraceEnabled())
-                        log.trace("processDeleteFileAndVobCallback: vob_insert {} path {}", id, path);
-                    VobUpdateCallbackArgs = new String[] {path};
-                    vobCb.callback(VobUpdateCallbackArgs);
-                    // purge the db: delete row even if file delete callback fails (file deletion could be handled
-                    // elsewhere
-                    try
-                    {
-                        if (path == null)
-                            db.execSQL("DELETE FROM delete_files WHERE _id=" + String.valueOf(id));
-                        else
-                            db.execSQL("DELETE FROM vob_insert WHERE _id=" + String.valueOf(id) + " AND name='" + path +
-                                       "'");
-                    }
-                    catch (SQLException sqlE)
-                    {
-                        PreviewLocalImportTrace.problem("processDeleteFileAndVobCallback", sqlE);
-                        log.error("processDeleteFileAndVobCallback: SQLException", sqlE);
-                    }
-                }
-            }
-            catch (RuntimeException e)
-            {
-                ArchosUtils.addBreadcrumb("VideoStoreImportService.processDeleteFileAndVobCallback",
-                                          "crash " + e.getMessage());
-                PreviewLocalImportTrace.problem("processDeleteFileAndVobCallback", e);
-                log.error("processDeleteFileAndVobCallback: SQLException or IllegalStateException", e);
-                if (CRASH_ON_ERROR)
-                    throw new RuntimeException(e);
-                break;
-            }
-            finally
-            {
-                if (c != null)
-                    c.close();
-            }
+            NewVobs.handle(this, db, () -> isForeground);
+        }
+        catch (RuntimeException e)
+        {
+            ArchosUtils.addBreadcrumb("VideoStoreImportService.processDeleteFileAndVobCallback",
+                                      "crash " + e.getMessage());
+            PreviewLocalImportTrace.problem("processDeleteFileAndVobCallback", e);
+            log.error("processDeleteFileAndVobCallback: SQLException or IllegalStateException", e);
+            if (CRASH_ON_ERROR)
+                throw new RuntimeException(e);
         }
         // don't db.close() - shared connection
     }

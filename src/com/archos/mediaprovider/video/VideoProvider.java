@@ -97,7 +97,6 @@ public class VideoProvider extends ContentProvider implements DefaultLifecycleOb
 
     private DbHolder mDbHolder;
     private Handler mThumbHandler;
-    private VobHandler mVobHandler;
     private ScraperProvider mScraperProvider;
 
     private OnSharedPreferenceChangeListener mPreferencechChangeListener;
@@ -175,7 +174,6 @@ public class VideoProvider extends ContentProvider implements DefaultLifecycleOb
 
         mImageThumbFolder = context.getDir(IMAGE_THUMB_FOLDER_NAME, Context.MODE_PRIVATE).getPath();
 
-        mVobHandler = new VobHandler(context);
         mDbHolder = VideoDb.getHolder(context);
 
         mCr = context.getContentResolver();
@@ -1158,13 +1156,9 @@ public class VideoProvider extends ContentProvider implements DefaultLifecycleOb
         if (match != -1) {
             int result = 0;
             SQLiteDatabase db = mDbHolder.get();
-            // Start the database transaction first, then enter VOB handling, so that
-            // a failure to begin the transaction cannot leave the VOB handler stuck
-            // in transaction mode with no balancing onEndTransaction().
             db.beginTransactionNonExclusive();
             boolean commitRequested = false;
             try {
-                mVobHandler.onBeginTransaction();
                 int numValues = values.length;
                 int yield = 100;
                 for (int i = 0; i < numValues; i++) {
@@ -1189,8 +1183,6 @@ public class VideoProvider extends ContentProvider implements DefaultLifecycleOb
                 } catch (SQLiteException e) {
                     if (commitRequested) throw e;
                     log.warn("bulkInsert: endTransaction failed (transaction already aborted)", e);
-                } finally {
-                    mVobHandler.onEndTransaction();
                 }
             }
             if (result > 0)
@@ -1206,13 +1198,9 @@ public class VideoProvider extends ContentProvider implements DefaultLifecycleOb
         if (log.isDebugEnabled()) log.debug("applyBatch");
         ContentProviderResult[] result = null;
         SQLiteDatabase db = mDbHolder.get();
-        // Start the database transaction first, then enter VOB handling, so that
-        // a failure to begin the transaction cannot leave the VOB handler stuck
-        // in transaction mode with no balancing onEndTransaction().
         db.beginTransactionNonExclusive();
         boolean commitRequested = false;
         try {
-            mVobHandler.onBeginTransaction();
             final int numOperations = operations.size();
             final ContentProviderResult[] results = new ContentProviderResult[numOperations];
             int yield = 100;
@@ -1238,8 +1226,6 @@ public class VideoProvider extends ContentProvider implements DefaultLifecycleOb
             } catch (SQLiteException e) {
                 if (commitRequested) throw e;
                 log.warn("applyBatch: endTransaction failed (transaction already aborted)", e);
-            } finally {
-                mVobHandler.onEndTransaction();
             }
         }
         if (result != null) {

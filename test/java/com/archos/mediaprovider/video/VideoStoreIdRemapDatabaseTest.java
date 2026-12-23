@@ -71,7 +71,6 @@ public class VideoStoreIdRemapDatabaseTest {
         resolver = mock(ContentResolver.class);
         provider = new VideoProvider();
         setField(provider, "mDbHolder", holder);
-        setField(provider, "mVobHandler", mock(VobHandler.class));
         setField(provider, "mCr", resolver);
         stubNovaQueries();
         when(resolver.applyBatch(eq(VideoStore.AUTHORITY), any())).thenAnswer(invocation ->

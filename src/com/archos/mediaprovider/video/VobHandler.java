@@ -37,7 +37,6 @@ import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
-import java.util.HashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -60,15 +59,7 @@ public class VobHandler implements Handler.Callback {
     private final Handler mHandler;
     private final Context mContext;
 
-    // volatile since accessed from different threads.
-    private volatile boolean mInTransaction;
-
-    // a place to store the requests while still in transaction.
-    private final HashMap<Integer, String> mTransactionQueue;
-
     public VobHandler(Context context) {
-        mInTransaction = false;
-        mTransactionQueue = new HashMap<Integer, String>();
         mContext = context;
         HandlerThread ht = new HandlerThread("ArchosVobHandler");
         ht.start();
@@ -95,23 +86,6 @@ public class VobHandler implements Handler.Callback {
             Log.w(TAG, "bad bucket_id:" + bucket_id);
             return;
         }
-        // if we are in a transaction then we must store the requests until the transaction
-        // ends otherwise the db query could be done before the transaction ends and we
-        // would not find any parts. They are not visible until committed at transaction end.
-        if (mInTransaction) {
-            // synchronized to avoid enqueue / dequeue issues.
-            synchronized (mTransactionQueue) {
-                // that double checked locking works since mInTransaction is volatile
-                if (mInTransaction) {
-                    if (DBG) Log.d(TAG, "in Transaction, enqueuing Message");
-                    Integer key = Integer.valueOf(msg_id);
-                    mTransactionQueue.put(key, bucket_id);
-                    return;
-                }
-                // else: inTransaction changed in the meantime but that does not matter.
-            }
-        }
-        // if we get here we are not in a transaction and can proceed normally
         // delay the processing a bit so we don't need to do this every
         // time a vob is inserted.
         mHandler.removeMessages(msg_id);
@@ -119,25 +93,12 @@ public class VobHandler implements Handler.Callback {
         mHandler.sendMessageDelayed(msg, DELAY);
     }
 
-    public void onBeginTransaction() {
-        if (DBG) Log.d(TAG, "onBeginTransaction()");
-        mInTransaction = true;
-    }
-
-    public void onEndTransaction() {
-        if (DBG) Log.d(TAG, "onEndTransaction()");
-        synchronized (mTransactionQueue) {
-            if (DBG) Log.d(TAG, "sending " + mTransactionQueue.size() + " queued messages.");
-            for (Integer key : mTransactionQueue.keySet()) {
-                int msg_id = key.intValue();
-                mHandler.removeMessages(msg_id);
-                Message msg = mHandler.obtainMessage(msg_id, mTransactionQueue.get(key));
-                // we don't need a delay here. Transactions impose their own delay.
-                mHandler.sendMessage(msg);
-            }
-            mTransactionQueue.clear();
-            mInTransaction = false;
-        }
+    /**
+     * R347: no more folders are coming, so the thread ends once it has looked at those it was given. Every scan makes
+     * a handler of its own, and each of them used to leave its thread waiting for good.
+     */
+    public void finish() {
+        mHandler.postDelayed(mHandler.getLooper()::quitSafely, DELAY);
     }
 
     /** don't call this directly */

@@ -48,7 +48,6 @@ public class VideoProviderTransactionTest {
 
     private SQLiteDatabase database;
     private DbHolder holder;
-    private VobHandler vobHandler;
     private ContentResolver contentResolver;
     private VideoProvider provider;
 
@@ -57,7 +56,6 @@ public class VideoProviderTransactionTest {
         database = mock(SQLiteDatabase.class);
         holder = mock(DbHolder.class);
         when(holder.get()).thenReturn(database);
-        vobHandler = mock(VobHandler.class);
         contentResolver = mock(ContentResolver.class);
         provider = new VideoProvider() {
             @Override
@@ -66,7 +64,6 @@ public class VideoProviderTransactionTest {
             }
         };
         setField(provider, "mDbHolder", holder);
-        setField(provider, "mVobHandler", vobHandler);
         setField(provider, "mCr", contentResolver);
     }
 
@@ -90,8 +87,6 @@ public class VideoProviderTransactionTest {
             assertSame(operationFailure, actual);
         }
 
-        verify(vobHandler).onBeginTransaction();
-        verify(vobHandler).onEndTransaction();
         verifyNoInteractions(contentResolver);
     }
 
@@ -108,8 +103,6 @@ public class VideoProviderTransactionTest {
         }
 
         verify(database).setTransactionSuccessful();
-        verify(vobHandler).onBeginTransaction();
-        verify(vobHandler).onEndTransaction();
         verifyNoInteractions(contentResolver);
     }
 
@@ -123,7 +116,6 @@ public class VideoProviderTransactionTest {
 
     private void copyDependenciesTo(VideoProvider target) throws Exception {
         setField(target, "mDbHolder", holder);
-        setField(target, "mVobHandler", vobHandler);
         setField(target, "mCr", contentResolver);
     }
 
