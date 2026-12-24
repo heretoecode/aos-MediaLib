@@ -6,9 +6,11 @@ import android.net.Uri;
 import androidx.preference.PreferenceManager;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /** Foundation policy only: storage failures never imply destructive library reconciliation. */
@@ -138,29 +140,95 @@ public final class SupernovaLibraryPolicy
 
     public static boolean excluded(Context c, Uri uri)
     {
-        if (!retainsRecords(c) || uri == null)
+        if (uri == null)
             return false;
-        if (!configured(c))
-            return true;
-        SharedPreferences p = PreferenceManager.getDefaultSharedPreferences(c);
-        String key = canonical(uri);
-        for (String excluded : p.getStringSet("supernova_library_exclusions", Collections.emptySet()))
-            if (contains(excluded, key))
-                return true;
-        // FL3 (0.158): a connection turned off keeps its settings, but its titles leave the library until it is
-        // turned on again.
-        for (String off : p.getStringSet(CONNECTIONS_OFF, Collections.emptySet()))
-            if (contains(off, key))
-                return true;
-        if (p.getBoolean("supernova_library_policy_initialized", false))
+        Folders folders = new Folders(c);
+        return folders.settled() ? folders.everythingOut : folders.leavesOut(canonical(uri));
+    }
+
+    /**
+     * The folders chosen for the library as they are now, to be asked about many files: a folder is looked at once, for
+     * all its files (R382).
+     */
+    public static final class Folders
+    {
+        private enum Files { IN, OUT, EACH }
+
+        /** Set-up isn't finished: nothing belongs to the library yet. */
+        private final boolean everythingOut;
+        private final boolean everythingIn;
+        private final Set<String> leftOut = new LinkedHashSet<>();
+        /** Null when no folder has been chosen yet: then all are in, but for those left out. */
+        private final Set<String> roots;
+        private final Map<String, Files> known = new HashMap<>();
+
+        public Folders(Context c)
         {
-            for (String root : p.getStringSet("supernova_library_roots", Collections.emptySet()))
+            everythingIn = !retainsRecords(c);
+            everythingOut = !everythingIn && !configured(c);
+            if (settled())
+            {
+                roots = null;
+                return;
+            }
+            SharedPreferences p = PreferenceManager.getDefaultSharedPreferences(c);
+            leftOut.addAll(p.getStringSet("supernova_library_exclusions", Collections.emptySet()));
+            // FL3 (0.158): a connection turned off keeps its settings, but its titles leave the library until it is
+            // turned on again.
+            leftOut.addAll(p.getStringSet(CONNECTIONS_OFF, Collections.emptySet()));
+            roots = p.getBoolean("supernova_library_policy_initialized", false)
+                ? p.getStringSet("supernova_library_roots", Collections.emptySet())
+                : null;
+        }
+
+        private boolean settled()
+        {
+            return everythingIn || everythingOut;
+        }
+
+        public boolean excluded(Uri file)
+        {
+            if (file == null || settled())
+                return file != null && everythingOut;
+            String path = file.toString();
+            String folder = path.substring(0, Math.max(0, path.lastIndexOf('/')));
+            Files files = known.get(folder);
+            if (files == null)
+            {
+                String key = canonical(Uri.parse(folder));
+                files = chosenInside(key) ? Files.EACH : leavesOut(key) ? Files.OUT : Files.IN;
+                known.put(folder, files);
+            }
+            return files == Files.EACH ? leavesOut(canonical(file)) : files == Files.OUT;
+        }
+
+        /** Something in this folder was chosen, or left out, by itself. */
+        private boolean chosenInside(String folder)
+        {
+            for (String one : leftOut)
+                if (!one.equals(folder) && contains(folder, one))
+                    return true;
+            if (roots != null)
+                for (String one : roots)
+                    if (!one.equals(folder) && contains(folder, one))
+                        return true;
+            return false;
+        }
+
+        private boolean leavesOut(String key)
+        {
+            for (String one : leftOut)
+                if (contains(one, key))
+                    return true;
+            if (roots == null)
+                return false;
+            for (String root : roots)
                 if (contains(root, key))
                     return false;
             return true;
         }
-        return false;
     }
+
     public static void availability(Context c, long id, Uri uri, boolean missing)
     {
         if (!retainsRecords(c))
