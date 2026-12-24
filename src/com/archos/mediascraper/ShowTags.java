@@ -189,7 +189,7 @@ public class ShowTags extends VideoTags {
 
     /** Prepare a new canonical parent with no receiving pin or existing provider/name owner. */
     public OwnedCanonicalBatch prepareNewRestore(long videoId,long fileType,long fileMetadataId,long metadataId,String canonicalName) {
-        if(videoId<=0||metadataId<=0||mOnlineId<=0||canonicalName==null||canonicalName.trim().isEmpty()||fileMetadataId< -1
+        if(videoId<=0||metadataId<=0||mOnlineId<=0||canonicalName==null||canonicalName.trim().isEmpty()||fileMetadataId<ScraperStore.NOT_FOUND_ONLINE
                 ||fileType!= -1&&fileType!=0&&fileType!=BaseTags.MOVIE&&fileType!=BaseTags.TV_SHOW)
             throw new IllegalArgumentException("Invalid canonical parent creation");
         ArrayList<ContentProviderOperation> operations=new ArrayList<>();ContentValues file=new ContentValues();file.put("ArchosMediaScraper_type",fileType);file.put("ArchosMediaScraper_id",fileMetadataId);

@@ -598,7 +598,7 @@ public class ScraperProvider extends ContentProvider {
                 }
                 long expectedKind=values.containsKey(ScraperStore.Movie.RESTORE_FILE_TYPE)?values.getAsLong(ScraperStore.Movie.RESTORE_FILE_TYPE):ScraperStore.SCRAPER_TYPE_MOVIE;
                 long expectedLink=values.containsKey(ScraperStore.Movie.RESTORE_FILE_ID)?values.getAsLong(ScraperStore.Movie.RESTORE_FILE_ID):owner;
-                if(expectedKind!= -1&&expectedKind!=0&&expectedKind!=ScraperStore.SCRAPER_TYPE_MOVIE&&expectedKind!=ScraperStore.SCRAPER_TYPE_SHOW||expectedLink< -1)throw new IllegalArgumentException("Invalid receiving file guard");
+                if(expectedKind!= -1&&expectedKind!=0&&expectedKind!=ScraperStore.SCRAPER_TYPE_MOVIE&&expectedKind!=ScraperStore.SCRAPER_TYPE_SHOW||expectedLink<ScraperStore.NOT_FOUND_ONLINE)throw new IllegalArgumentException("Invalid receiving file guard");
                 try(Cursor current=db.query(VideoOpenHelper.FILES_TABLE_NAME,new String[]{"ArchosMediaScraper_type","ArchosMediaScraper_id"},"_id=?",new String[]{video.toString()},null,null,null)){
                     if(!current.moveToFirst()||current.getLong(0)!=expectedKind||current.getLong(1)!=expectedLink)throw new IllegalArgumentException("Receiving movie file changed");
                 }
@@ -648,7 +648,7 @@ public class ScraperProvider extends ContentProvider {
                 }
                 long expectedKind=values.containsKey(ScraperStore.Episode.RESTORE_FILE_TYPE)?values.getAsLong(ScraperStore.Episode.RESTORE_FILE_TYPE):ScraperStore.SCRAPER_TYPE_SHOW;
                 long expectedLink=values.containsKey(ScraperStore.Episode.RESTORE_FILE_ID)?values.getAsLong(ScraperStore.Episode.RESTORE_FILE_ID):episodeOwner;
-                if(expectedKind!= -1&&expectedKind!=0&&expectedKind!=ScraperStore.SCRAPER_TYPE_MOVIE&&expectedKind!=ScraperStore.SCRAPER_TYPE_SHOW||expectedLink< -1)throw new IllegalArgumentException("Invalid receiving episode file guard");
+                if(expectedKind!= -1&&expectedKind!=0&&expectedKind!=ScraperStore.SCRAPER_TYPE_MOVIE&&expectedKind!=ScraperStore.SCRAPER_TYPE_SHOW||expectedLink<ScraperStore.NOT_FOUND_ONLINE)throw new IllegalArgumentException("Invalid receiving episode file guard");
                 try(Cursor current=db.query(VideoOpenHelper.FILES_TABLE_NAME,new String[]{"ArchosMediaScraper_type","ArchosMediaScraper_id"},"_id=?",new String[]{episodeVideo.toString()},null,null,null)){if(!current.moveToFirst()||current.getLong(0)!=expectedKind||current.getLong(1)!=expectedLink)throw new IllegalArgumentException("Receiving episode file changed");}
                 if(expectedKind>0){String source=expectedKind==ScraperStore.SCRAPER_TYPE_MOVIE?ScraperTables.MOVIE_TABLE_NAME:ScraperTables.EPISODE_TABLE_NAME;
                     try(Cursor current=db.query(source,new String[]{"video_id"},"_id=?",new String[]{Long.toString(expectedLink)},null,null,null)){if(!current.moveToFirst()||current.getLong(0)!=episodeVideo)throw new IllegalArgumentException("Receiving identification belongs to another file");}

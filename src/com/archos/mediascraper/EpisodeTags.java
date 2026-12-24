@@ -161,7 +161,7 @@ public class EpisodeTags extends BaseTags {
     public OwnedCanonicalBatch prepareCanonicalRestore(Context context,long videoId,long fileType,long fileMetadataId,
             long metadataId,Long oldEpisodeProvider,Long oldShowId,Long oldShowProvider,Long oldShowPin,
             long targetShowId,Long targetShowPin,boolean createNew) {
-        if(videoId<=0||metadataId<=0||targetShowId<=0||mOnlineId<=0||mShowTags==null||mShowTags.getOnlineId()<=0||fileMetadataId< -1
+        if(videoId<=0||metadataId<=0||targetShowId<=0||mOnlineId<=0||mShowTags==null||mShowTags.getOnlineId()<=0||fileMetadataId<ScraperStore.NOT_FOUND_ONLINE
                 ||fileType!= -1&&fileType!=0&&fileType!=BaseTags.MOVIE&&fileType!=BaseTags.TV_SHOW
                 ||!createNew&&(oldShowId==null||oldShowId<=0||oldShowProvider==null||oldShowProvider<=0)
                 ||oldEpisodeProvider!=null&&oldEpisodeProvider< -1)throw new IllegalArgumentException("Invalid canonical episode restoration");

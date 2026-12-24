@@ -53,6 +53,7 @@ import com.archos.mediaprovider.DeleteFileCallback;
 import com.archos.environment.ArchosUtils;
 import com.archos.environment.NetworkState;
 import com.archos.mediaprovider.video.LoaderUtils;
+import com.archos.mediaprovider.video.ScraperStore;
 import com.archos.mediaprovider.video.VideoStore;
 import com.archos.mediaprovider.video.VideoProvider;
 import com.archos.mediaprovider.video.WrapperChannelManager;
@@ -101,7 +102,7 @@ public class AutoScrapeService extends Service implements DefaultLifecycleObserv
     // retry from the explicit "Refresh Files" path (PARAM_NOT_SCRAPED_AND_RETRY), but is excluded
     // from the default/silent automatic scrape paths (PARAM_NOT_SCRAPED) to avoid retrying
     // permanently-unmatchable content on every unattended trigger.
-    private static final int SCRAPER_ID_AUTO_NOT_FOUND = -2;
+    private static final int SCRAPER_ID_AUTO_NOT_FOUND = ScraperStore.NOT_FOUND_ONLINE;
     private static final Logger log = LoggerFactory.getLogger(AutoScrapeService.class);
 
     public static final String PREFERENCE_LAST_TIME_VIDEO_SCRAPED_UTC = "last_time_video_scraped_utc";

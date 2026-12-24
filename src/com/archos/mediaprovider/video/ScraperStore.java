@@ -25,6 +25,8 @@ public final class ScraperStore {
     public static final Uri ALL_CONTENT_URI = Uri.parse("content://" + AUTHORITY);
     public static final int SCRAPER_TYPE_MOVIE = BaseTags.MOVIE;
     public static final int SCRAPER_TYPE_SHOW = BaseTags.TV_SHOW;
+    /** In place of a title's number on a file: a scan looked and found nothing online (-1: the owner cleared it). */
+    public static final int NOT_FOUND_ONLINE = -2;
 
     private static final String CONTENT_AUTHORITY = "content://" + AUTHORITY;
 

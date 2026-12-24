@@ -227,7 +227,7 @@ public class MovieTags extends VideoTags {
     /** Reuse this file's retained movie metadata after clear or a change of media kind. */
     public OwnedCanonicalBatch prepareOwnedMetadataRestore(Context context,long videoId,long expectedFileType,long expectedFileMetadataId,
             long metadataId,Long expectedProviderId,Long expectedPinned) {
-        if(videoId<=0||metadataId<=0||mOnlineId<=0||expectedFileMetadataId< -1
+        if(videoId<=0||metadataId<=0||mOnlineId<=0||expectedFileMetadataId<ScraperStore.NOT_FOUND_ONLINE
                 ||expectedFileType!= -1&&expectedFileType!=0&&expectedFileType!=BaseTags.MOVIE&&expectedFileType!=BaseTags.TV_SHOW
                 ||expectedProviderId!=null&&expectedProviderId< -1)throw new IllegalArgumentException("Invalid retained movie restoration");
         return prepareSaveInternal(context,videoId,metadataId,expectedProviderId,expectedPinned,expectedFileType,expectedFileMetadataId,false);
@@ -235,7 +235,7 @@ public class MovieTags extends VideoTags {
 
     /** Create canonical metadata only for an already indexed file with an unoccupied movie slot. */
     public OwnedCanonicalBatch prepareNewRestore(Context context,long videoId,long expectedFileType,long expectedFileMetadataId,long reservedMetadataId) {
-        if(videoId<=0||reservedMetadataId<=0||mOnlineId<=0||expectedFileMetadataId< -1
+        if(videoId<=0||reservedMetadataId<=0||mOnlineId<=0||expectedFileMetadataId<ScraperStore.NOT_FOUND_ONLINE
                 ||expectedFileType!= -1&&expectedFileType!=0&&expectedFileType!=BaseTags.MOVIE&&expectedFileType!=BaseTags.TV_SHOW)
             throw new IllegalArgumentException("Invalid new movie restoration");
         return prepareSaveInternal(context,videoId,reservedMetadataId,null,null,expectedFileType,expectedFileMetadataId,true);
