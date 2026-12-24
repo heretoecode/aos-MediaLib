@@ -155,8 +155,12 @@ public class ScraperIntegrationTest {
                 String uriString = parts[0];
                 String type = parts[1];
                 String expectedTitle = parts[2];
-                String expectedIdStr = parts[3];
-                int expectedId = Integer.parseInt(expectedIdStr);
+                // Several ids, as "121/57243": shows of the same name with nothing in the file's name to tell them
+                // apart. Which TMDb ranks first is its popularity of the day; what the scan itself comes to
+                // (6th column) must still be right.
+                List<Integer> ranked = new ArrayList<>();
+                for (String id : parts[3].split("/")) ranked.add(Integer.parseInt(id.trim()));
+                int expectedId = ranked.get(0);
                 String language = parts.length >= 5 ? parts[4] : "en";
                 // Optional 6th column: expected id after the real auto-scrape path (Scraper.getAutoDetails),
                 // which can differ from the search-ranking top match (expectedId) when the title-collision
@@ -215,7 +219,7 @@ public class ScraperIntegrationTest {
                         int foundPosition = -1;
                         for (SearchResult match : result.results) {
                             foundPosition++;
-                            if (match.getId() == expectedId) {
+                            if (ranked.contains(match.getId())) {
                                 found = true;
                                 StringBuilder sb = new StringBuilder();
                                 sb.append("  -> MATCH FOUND #").append(foundPosition + 1).append(": ").append(match.getTitle());
@@ -248,7 +252,7 @@ public class ScraperIntegrationTest {
                             }
                         }
 
-                        if (topMatch.getId() != expectedId) {
+                        if (!ranked.contains(topMatch.getId())) {
                             String errorMsg = "TOP ID MISMATCH for " + uriString + ". Expected ID " + expectedId +
                                     ". Top result: " + topMatch.getTitle() + " (" + topMatch.getId() + ")" +
                                     (found ? ". Expected result was at position " + (foundPosition + 1) : ". Expected result was not returned");
