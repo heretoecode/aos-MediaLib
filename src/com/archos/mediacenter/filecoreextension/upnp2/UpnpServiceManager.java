@@ -403,19 +403,18 @@ public class UpnpServiceManager {
             throw new IllegalStateException("Must not call getDeviceByKey_blocking on the main thread!");
         }
 
-        // Reply asap if the device is already found
-        Device d;
-        synchronized (this) {
-            d = mDevices.get(Integer.valueOf(key));
-        }
-        if (d!=null) {
-            return d;
-        }
-
-        // Else we start a blocking request
         BlockingDeviceRequest request = new BlockingDeviceRequest(key);
+        // Looked for and asked for in one go: a device found in between would leave the request to run out
+        synchronized (this) {
+            // Reply asap if the device is already found
+            Device d = mDevices.get(Integer.valueOf(key));
+            if (d != null) {
+                return d;
+            }
+            // Else we start a blocking request
+            mDeviceRequests.add(request);
+        }
         mUiHandler.postDelayed(new RequestTimeOutRunnable(request), timeOutInMs);
-        mDeviceRequests.add(request);
         return request.block();
     }
 
@@ -428,7 +427,9 @@ public class UpnpServiceManager {
         @Override
         public void run() {
             mRequest.timeOut();
-            mDeviceRequests.remove(mRequest);
+            synchronized (UpnpServiceManager.this) {
+                mDeviceRequests.remove(mRequest);
+            }
         }
     }
 

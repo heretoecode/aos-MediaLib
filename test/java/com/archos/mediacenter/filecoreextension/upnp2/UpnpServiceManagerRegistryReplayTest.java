@@ -42,6 +42,10 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -106,6 +110,34 @@ public class UpnpServiceManagerRegistryReplayTest {
         assertSame(server, manager.getDeviceByKey(server.hashCode()));
         shadowOf(Looper.getMainLooper()).idle();
         assertEquals(Collections.singletonList(server), publications.get(publications.size() - 1));
+    }
+
+    /** R410: a server found just as it is asked for; the list of those waiting for one had no lock. */
+    @Test
+    public void everyoneWaitingForAServerIsToldWhenItComes() throws Exception {
+        connect();
+        RemoteDevice server = server();
+        ExecutorService asking = Executors.newFixedThreadPool(4);
+        try {
+            for (int round = 0; round < 400; round++) {
+                manager.mRegistryListener.remoteDeviceRemoved(registry, server);
+                CyclicBarrier together = new CyclicBarrier(5);
+                List<Future<Device>> answers = new ArrayList<>();
+                for (int one = 0; one < 4; one++) {
+                    answers.add(asking.submit(() -> {
+                        together.await();
+                        return manager.getDeviceByKey_blocking(server.hashCode(), 60_000);
+                    }));
+                }
+                together.await();
+                manager.mRegistryListener.remoteDeviceAdded(registry, server);
+                for (Future<Device> answer : answers) {
+                    assertSame("round " + round, server, answer.get(20, TimeUnit.SECONDS));
+                }
+            }
+        } finally {
+            asking.shutdownNow();
+        }
     }
 
     @Test
