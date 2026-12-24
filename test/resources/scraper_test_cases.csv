@@ -117,9 +117,9 @@ smb://192.168.0.10:445/download/transmission/Doctor Who Classic (1963)/Saison 1/
 # The 6th column documents the real auto-scrape (Scraper.getAutoDetails) outcome: the title-collision cascade
 # fallback (ShowScraper4.searchWithTitleCollisionFallback) retries the tied-distance candidate 121 and finds a
 # genuine episode there, so the real end-to-end scrape correctly resolves to the classic show.
-# Supernova (15 Dec 2026): TMDB's ranking changed and the search itself now returns the classic show (121) first,
-# the right answer; the row expects it in both columns.
-/download/Doctor Who - S01E018 - Marco Polo (5) - Rider from Shang-Tu (Recon).mkv|Show|Doctor Who|121|en|121
+# Supernova (24 Dec 2026): the two shows' popularity on TMDB is so close that the first place changes hands (15 Dec: the
+# classic; 24 Dec: the 2005 one). Either may be first in the ranking; the scan itself must come to the classic (121).
+/download/Doctor Who - S01E018 - Marco Polo (5) - Rider from Shang-Tu (Recon).mkv|Show|Doctor Who|121/57243|en|121
 ./电视剧/火与水：阿凡达电影制作特辑/火与水：阿凡达电影制作特辑.S01/火与水：阿凡达电影制作特辑.Fire.and.Water.Making.the.Avatar.Films.S01E01.1080p.HD中字.mp4|Show|火与水：阿凡达电影制作特辑|303109|zh
 ./电视剧/火与水：阿凡达电影制作特辑/火与水：阿凡达电影制作特辑.S01/火与水：阿凡达电影制作特辑.Fire.and.Water.Making.the.Avatar.Films.S01E01.1080p.HD中字.mp4|Show|火与水：阿凡达电影制作特辑|303109|zh-CN
 ./电视剧/火与水：阿凡达电影制作特辑/火与水：阿凡达电影制作特辑.S01/火与水：阿凡达电影制作特辑.Fire.and.Water.Making.the.Avatar.Films.S01E01.1080p.HD中字.mp4|Show|火与水：阿凡达电影制作特辑|303109|zh-TW
