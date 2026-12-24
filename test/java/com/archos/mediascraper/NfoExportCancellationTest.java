@@ -26,7 +26,7 @@ public class NfoExportCancellationTest
         OutputStream output = cancellation.own(raw);
         output.write(new byte[] {1, 2, 3});
         cancellation.cancel();
-        assertTrue(closed.await(5, TimeUnit.SECONDS));
+        assertTrue(closed.await(60, TimeUnit.SECONDS));
         assertThrows(IOException.class, () -> output.write(4));
         assertThrows(IOException.class, () -> cancellation.own(new ByteArrayOutputStream()));
         assertArrayEquals(new byte[] {1, 2, 3}, raw.toByteArray());

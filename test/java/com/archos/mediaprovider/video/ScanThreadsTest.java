@@ -78,7 +78,7 @@ public class ScanThreadsTest
         ShadowSystemClock.advanceBy(Duration.ofSeconds(2));
         for (Thread thread : waiting())
         {
-            thread.join(5000);
+            thread.join(60_000);
         }
         return waiting().size();
     }

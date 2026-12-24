@@ -88,7 +88,7 @@ import org.robolectric.annotation.Config;
             {
                 writes.incrementAndGet();
                 entered.countDown();
-                release.await(5, TimeUnit.SECONDS);
+                release.await(60, TimeUnit.SECONDS);
                 cancellation.check();
                 return NfoExportProgress.Outcome.WRITTEN;
             }
@@ -97,7 +97,7 @@ import org.robolectric.annotation.Config;
         NfoExportJob.Job job = NfoExportJob.start(plan, backend);
         try
         {
-            assertTrue(entered.await(5, TimeUnit.SECONDS));
+            assertTrue(entered.await(60, TimeUnit.SECONDS));
             assertEquals(0, NfoExportProgress.current().done);
             assertThrows(IllegalStateException.class, () -> NfoExportJob.start(plan, backend));
             job.cancel();

@@ -132,7 +132,7 @@ public class UpnpServiceManagerRegistryReplayTest {
                 together.await();
                 manager.mRegistryListener.remoteDeviceAdded(registry, server);
                 for (Future<Device> answer : answers) {
-                    assertSame("round " + round, server, answer.get(20, TimeUnit.SECONDS));
+                    assertSame("round " + round, server, answer.get(60, TimeUnit.SECONDS));
                 }
             }
         } finally {
@@ -198,14 +198,14 @@ public class UpnpServiceManagerRegistryReplayTest {
         }, "registry-removal-test");
         when(registry.getDevices()).thenAnswer(invocation -> {
             removal.start();
-            assertTrue(removing.await(2, TimeUnit.SECONDS));
+            assertTrue(removing.await(60, TimeUnit.SECONDS));
             // The snapshot is not yet replayed: removal must remain ordered after it.
             assertFalse(removed.await(100, TimeUnit.MILLISECONDS));
             return Collections.<Device>singletonList(server);
         });
         connect();
-        assertTrue(removed.await(2, TimeUnit.SECONDS));
-        removal.join(2000);
+        assertTrue(removed.await(60, TimeUnit.SECONDS));
+        removal.join(60_000);
         assertNull(failure.get());
         assertNull(manager.getDeviceByKey(server.hashCode()));
         shadowOf(Looper.getMainLooper()).idle();

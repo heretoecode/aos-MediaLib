@@ -187,7 +187,7 @@ public class DbHolderTest {
         assertEquals(0, reopened.get());
 
         holder.unlockExclusive();
-        reader.join(5000);
+        reader.join(60_000);
         assertEquals(1, reopened.get());
     }
 

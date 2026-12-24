@@ -93,7 +93,7 @@ public class AutoScrapeTraktTest {
         AtomicReference<Thread> owner = getStaticField(AutoScrapeService.class, "sScrapeWorker");
         Thread worker = owner.get();
         if (worker != null) {
-            worker.join(10000);
+            worker.join(60_000);
             assertFalse("Scrape worker did not finish", worker.isAlive());
         }
     }

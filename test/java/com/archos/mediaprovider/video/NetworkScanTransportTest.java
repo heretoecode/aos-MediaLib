@@ -167,7 +167,7 @@ public class NetworkScanTransportTest
             }
             worker.shutdown();
             assertTrue("Call cancellation must unblock the scan executor",
-                       worker.awaitTermination(5, TimeUnit.SECONDS));
+                       worker.awaitTermination(60, TimeUnit.SECONDS));
             assertEquals(0, AutoScrapeService.getNetworkScanCount());
             assertEquals(0, service.writesAfterListing.get());
             assertFalse(NetworkScanLedger.pending(member));

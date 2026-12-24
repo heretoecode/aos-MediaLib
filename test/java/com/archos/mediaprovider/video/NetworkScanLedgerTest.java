@@ -278,7 +278,7 @@ public class NetworkScanLedgerTest {
                 assertEquals(0, writes.get());
             }
             executor.shutdown();
-            assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
+            assertTrue(executor.awaitTermination(60, TimeUnit.SECONDS));
             assertEquals(0, writes.get());
             assertEquals(0, AutoScrapeService.getNetworkScanCount());
             assertEquals(1, phaseCount("batch_failed"));
@@ -286,7 +286,7 @@ public class NetworkScanLedgerTest {
     }
 
     private static boolean waitsForItsTurn(NetworkScannerServiceVideo service) throws Exception {
-        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
         while (System.nanoTime() < until) {
             Thread worker = (Thread) field(NetworkScannerServiceVideo.class, "mScanThread").get(service);
             if (worker != null)

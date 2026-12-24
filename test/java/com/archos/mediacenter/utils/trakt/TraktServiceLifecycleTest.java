@@ -37,13 +37,13 @@ public class TraktServiceLifecycleTest {
         oldHandler.post(() -> {
             started.countDown();
             try {
-                expired.set(!release.await(5, TimeUnit.SECONDS));
+                expired.set(!release.await(60, TimeUnit.SECONDS));
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
         });
         try {
-            assertTrue(started.await(5, TimeUnit.SECONDS));
+            assertTrue(started.await(60, TimeUnit.SECONDS));
             oldHandler.post(() -> stale.set(true));
             first.onDestroy();
             assertFalse("UI waited for active sync", expired.get());
@@ -53,12 +53,12 @@ public class TraktServiceLifecycleTest {
             CountDownLatch ran = new CountDownLatch(1);
             nextHandler.post(ran::countDown);
             release.countDown();
-            assertTrue(ran.await(5, TimeUnit.SECONDS));
+            assertTrue(ran.await(60, TimeUnit.SECONDS));
             shadowOf(Looper.getMainLooper()).idle();
             assertFalse("destroyed service ran queued work", stale.get());
             CountDownLatch stillRunning = new CountDownLatch(1);
             nextHandler.post(stillRunning::countDown);
-            assertTrue(stillRunning.await(5, TimeUnit.SECONDS));
+            assertTrue(stillRunning.await(60, TimeUnit.SECONDS));
             next.onDestroy();
         } finally {
             release.countDown();

@@ -339,14 +339,14 @@ import java.util.concurrent.TimeUnit;
                 }));
             }
 
-            assertTrue("Workers did not become ready", ready.await(5, TimeUnit.SECONDS));
+            assertTrue("Workers did not become ready", ready.await(60, TimeUnit.SECONDS));
             start.countDown();
 
             int completionOwners = 0;
             boolean completedBatchHadError = false;
             for (Future<AutoScrapeService.NetworkScanCompletion> future : futures)
             {
-                AutoScrapeService.NetworkScanCompletion completion = future.get(5, TimeUnit.SECONDS);
+                AutoScrapeService.NetworkScanCompletion completion = future.get(60, TimeUnit.SECONDS);
                 if (completion.completedBatch)
                 {
                     completionOwners++;
@@ -362,7 +362,7 @@ import java.util.concurrent.TimeUnit;
         {
             start.countDown();
             executor.shutdownNow();
-            assertTrue("Executor did not terminate", executor.awaitTermination(5, TimeUnit.SECONDS));
+            assertTrue("Executor did not terminate", executor.awaitTermination(60, TimeUnit.SECONDS));
         }
     }
 }

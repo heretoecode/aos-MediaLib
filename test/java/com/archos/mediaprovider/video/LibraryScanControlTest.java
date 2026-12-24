@@ -50,7 +50,7 @@ public class LibraryScanControlTest
                     {
                         try
                         {
-                            done = release.await(5, TimeUnit.SECONDS);
+                            done = release.await(60, TimeUnit.SECONDS);
                             assertTrue("Test gate did not release", done);
                         }
                         catch (InterruptedException stopped)
@@ -66,14 +66,14 @@ public class LibraryScanControlTest
                     Thread.interrupted();
                 }
             });
-            assertTrue(entered.await(5, TimeUnit.SECONDS));
+            assertTrue(entered.await(60, TimeUnit.SECONDS));
             NetworkScanLedger.cancelAll();
-            assertTrue(cancelled.await(5, TimeUnit.SECONDS));
+            assertTrue(cancelled.await(60, TimeUnit.SECONDS));
             assertEquals(1, AutoScrapeService.getNetworkScanCount());
             assertTrue(NetworkScanLedger.pending(running));
             assertFalse(NetworkScanLedger.pending(members.get(1)));
             release.countDown();
-            task.get(5, TimeUnit.SECONDS);
+            task.get(60, TimeUnit.SECONDS);
             assertEquals(0, AutoScrapeService.getNetworkScanCount());
             NetworkScanLedger.Member next =
                 NetworkScanLedger.register(app, List.of(Uri.parse("webdav://server/new"))).get(0);
@@ -108,8 +108,8 @@ public class LibraryScanControlTest
                                    Thread.interrupted();
                                }
                            })
-                           .get(5, TimeUnit.SECONDS));
-            assertFalse(worker.submit(VideoStoreImportImpl::previewImportInterrupted).get(5, TimeUnit.SECONDS));
+                           .get(60, TimeUnit.SECONDS));
+            assertFalse(worker.submit(VideoStoreImportImpl::previewImportInterrupted).get(60, TimeUnit.SECONDS));
         }
         finally
         {

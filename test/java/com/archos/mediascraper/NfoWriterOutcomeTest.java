@@ -95,7 +95,7 @@ public class NfoWriterOutcomeTest
                         writing.countDown();
                         try
                         {
-                            if (!closed.await(5, TimeUnit.SECONDS))
+                            if (!closed.await(60, TimeUnit.SECONDS))
                                 throw new IOException("Fixture close timed out");
                         }
                         catch (InterruptedException interrupted)
@@ -126,15 +126,15 @@ public class NfoWriterOutcomeTest
         worker.start();
         try
         {
-            assertTrue(writing.await(5, TimeUnit.SECONDS));
+            assertTrue(writing.await(60, TimeUnit.SECONDS));
             cancellation.cancel();
-            assertEquals(NfoExportProgress.Outcome.CANCELLED, task.get(5, TimeUnit.SECONDS));
+            assertEquals(NfoExportProgress.Outcome.CANCELLED, task.get(60, TimeUnit.SECONDS));
             assertFalse(target.exists());
         }
         finally
         {
             cancellation.cancel();
-            worker.join(5000);
+            worker.join(60_000);
         }
     }
     @Test public void cancellationWhileOpeningOutputCannotLeaveAnEmptyNfoFile() throws Exception

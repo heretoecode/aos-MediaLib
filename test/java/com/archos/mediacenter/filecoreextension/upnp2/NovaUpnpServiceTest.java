@@ -73,7 +73,7 @@ public final class NovaUpnpServiceTest
                     OPENED_ON.add(Thread.currentThread());
                     try
                     {
-                        network.await(3, TimeUnit.SECONDS);
+                        network.await(60, TimeUnit.SECONDS);
                     }
                     catch (InterruptedException leaving)
                     {

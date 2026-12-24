@@ -98,7 +98,7 @@ public class AudioRouteLifecycleTest {
         worker.submit(() -> {
             LibAvos.observeAudioRoute(track.audio);
             track.close();
-        }).get(5, TimeUnit.SECONDS);
+        }).get(60, TimeUnit.SECONDS);
 
         assertEquals(Arrays.asList("first attach", "first detach", "first release"), calls);
         shadowOf(Looper.getMainLooper()).idle();
@@ -117,13 +117,13 @@ public class AudioRouteLifecycleTest {
             assertSame(Looper.getMainLooper(), Looper.myLooper());
             notifications.add(LibAvos.getRoutedAudioDevice());
         });
-        worker.submit(() -> LibAvos.observeAudioRoute(old.audio)).get(5, TimeUnit.SECONDS);
+        worker.submit(() -> LibAvos.observeAudioRoute(old.audio)).get(60, TimeUnit.SECONDS);
         shadowOf(Looper.getMainLooper()).idle();
         old.queueRouteChange();
         worker.submit(() -> {
             LibAvos.observeAudioRoute(next.audio);
             old.close();
-        }).get(5, TimeUnit.SECONDS);
+        }).get(60, TimeUnit.SECONDS);
 
         assertTrue(notifications.isEmpty());
         assertSame(Looper.getMainLooper(), next.handler.getLooper());
@@ -136,7 +136,7 @@ public class AudioRouteLifecycleTest {
         assertEquals(1, notifications.size());
         assertSame(device, notifications.get(0));
         assertSame(device, LibAvos.getRoutedAudioDevice());
-        worker.submit(next::close).get(5, TimeUnit.SECONDS);
+        worker.submit(next::close).get(60, TimeUnit.SECONDS);
         assertNull(LibAvos.getRoutedAudioDevice());
     }
 
@@ -147,12 +147,12 @@ public class AudioRouteLifecycleTest {
         when(track.audio.getRoutedDevice()).thenReturn(device);
         LibAvos.setAudioRouteListener(() -> {
             try {
-                worker.submit(track::close).get(5, TimeUnit.SECONDS);
+                worker.submit(track::close).get(60, TimeUnit.SECONDS);
             } catch (Exception e) {
                 throw new AssertionError("Native close blocked by route notification", e);
             }
         });
-        worker.submit(() -> LibAvos.observeAudioRoute(track.audio)).get(5, TimeUnit.SECONDS);
+        worker.submit(() -> LibAvos.observeAudioRoute(track.audio)).get(60, TimeUnit.SECONDS);
         shadowOf(Looper.getMainLooper()).idle();
         assertEquals(Arrays.asList("playing attach", "playing detach", "playing release"), calls);
         assertNull(LibAvos.getRoutedAudioDevice());

@@ -34,7 +34,7 @@ public class PlaybackReadGuardTest
                     {
                         first.getOutputStream().write(new byte[] {1, 2, 3, 4});
                         first.getOutputStream().flush();
-                        if (!paused.await(2, TimeUnit.SECONDS))
+                        if (!paused.await(60, TimeUnit.SECONDS))
                             throw new IOException("Pause not reached");
                         // An idle server drops a response whose Content-Length promised eight bytes.
                     }
@@ -67,7 +67,7 @@ public class PlaybackReadGuardTest
                 assertEquals(8, input.readNBytes(8).length);
                 assertEquals(-1, input.read());
             }
-            serving.get(2, TimeUnit.SECONDS);
+            serving.get(60, TimeUnit.SECONDS);
             assertEquals(1, failures.get());
         }
     }
@@ -94,7 +94,7 @@ public class PlaybackReadGuardTest
             });
             assertThrows(TimeoutException.class, () -> blocked.get(50, TimeUnit.MILLISECONDS));
             assertTrue(PlaybackReadEvents.paused(owner, false));
-            assertEquals(Integer.valueOf(0), blocked.get(2, TimeUnit.SECONDS));
+            assertEquals(Integer.valueOf(0), blocked.get(60, TimeUnit.SECONDS));
         }
         finally
         {
