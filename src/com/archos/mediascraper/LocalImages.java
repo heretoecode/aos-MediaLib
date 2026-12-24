@@ -127,6 +127,7 @@ public class LocalImages {
     public static Uri findPoster(Uri video) {
         if (video == null)
             return null;
+        video = FileUtils.wholeAddress(video);
 
         // video = e.g. smb://server/share/Movies/The Movie/The Movie.avi
         // relocate uri for local files to writeable location to comply with API30
@@ -173,6 +174,7 @@ public class LocalImages {
     public static Uri findShowPoster(Uri video, String showTitle) {
         if (video == null)
             return null;
+        video = FileUtils.wholeAddress(video);
 
         // relocate uri for local files to writeable location to comply with API30
         Uri parent = com.archos.filecorelibrary.FileUtils.getParentUrl(FileUtils.relocateNfoAppPublicDir(video));
@@ -213,6 +215,7 @@ public class LocalImages {
     public static Uri findSeasonPoster(Uri video, String showTitle, int season) {
         if (video == null || season <= 0)
             return null;
+        video = FileUtils.wholeAddress(video);
 
         // relocate uri for local files to writeable location to comply with API30
         Uri parent = FileUtils.getParentUrl(FileUtils.relocateNfoAppPublicDir(video));
@@ -305,6 +308,7 @@ public class LocalImages {
     public static Uri findBackdrop(Uri video, String videoTitle, boolean searchParentFolder) {
         if (video == null)
             return null;
+        video = FileUtils.wholeAddress(video);
 
         Uri result = null;
         // video = e.g. smb://server/share/Movies/Transformers/Tansformers.3.1080p.avi
@@ -357,7 +361,7 @@ public class LocalImages {
 
     /** returns Uri only if /folder/folder/.../name is an existing file */
     private static Uri getIfAvailable(Uri folder, String name) {
-        Uri toReturn = Uri.withAppendedPath(folder, name);
+        Uri toReturn = FileUtils.buildChildUri(folder, name);
         FileEditor editor = FileEditorFactoryWithUpnp.getFileEditorForUrl(toReturn, null);
         return editor.exists()?toReturn:null;
     }

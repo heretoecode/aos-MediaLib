@@ -362,7 +362,7 @@ public class IndexHelper implements LoaderManager.LoaderCallbacks<Cursor>, Loade
                     VideoStore.Video.Media.EXTERNAL_CONTENT_URI,
                     VideoDbInfo.COLUMNS,selection
                      ,
-                    new String [] {(mVideoId != -1 ? String.valueOf(mVideoId) : FileUtils.getMediaDbPath(mUri))},
+                    new String [] {(mVideoId != -1 ? String.valueOf(mVideoId) : FileUtils.getMediaDbPath(VideoDbInfo.withScheme(mUri)))},
                     null);
             if(mLoaderManager==null)
                 cursorLoader.registerListener(loaderID, this);

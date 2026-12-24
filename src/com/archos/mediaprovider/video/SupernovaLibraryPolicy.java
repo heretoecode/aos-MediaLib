@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import androidx.preference.PreferenceManager;
+import com.archos.filecorelibrary.FileUtils;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -66,8 +67,9 @@ public final class SupernovaLibraryPolicy
                 .commit();
         }
     }
-    public static String canonical(Uri uri)
+    public static String canonical(Uri address)
     {
+        Uri uri = FileUtils.wholeAddress(address);
         List<String> segments = new ArrayList<>();
         for (String segment : uri.getPathSegments())
         {

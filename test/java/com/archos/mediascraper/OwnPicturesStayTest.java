@@ -46,9 +46,9 @@ public class OwnPicturesStayTest
     @Test
     public void aFilmsOwnPosterAndFanartStay() throws Exception
     {
-        File folder = kept.newFolder("Harbour Lights");
-        File video = text(folder, "Harbour Lights.mkv", "");
-        text(folder, "Harbour Lights.nfo", "<movie><title>Harbour Lights</title></movie>");
+        File folder = kept.newFolder("Harbour #2 Lights");
+        File video = text(folder, "Harbour #2 Lights.mkv", "");
+        text(folder, "Harbour #2 Lights.nfo", "<movie><title>Harbour Lights</title></movie>");
         File poster = picture(folder, "poster.jpg");
         File fanart = picture(folder, "fanart.jpg");
 

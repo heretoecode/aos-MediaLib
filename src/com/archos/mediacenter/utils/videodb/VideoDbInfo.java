@@ -202,12 +202,21 @@ public class VideoDbInfo implements Parcelable {
         return null;
     }
 
+    /**
+     * The player leaves "file://" off a file's address, and what is left ("/drive/Pier %232.mkv") is still an address,
+     * not the file's path. This puts it back (0.161.2, R408).
+     */
+    public static Uri withScheme(Uri uri) {
+        if (uri == null || uri.getScheme() != null) return uri;
+        return FileUtils.wholeAddress(Uri.parse("file://" + uri));
+    }
+
     public static VideoDbInfo fromUri(ContentResolver cr, Uri uri) {
         if (uri == null) return null;
         String rawPath = uri.toString();
         VideoDbInfo result = fromArgs(cr, SELECTION_PATH, new String[] { rawPath });
         if (result == null) {
-            String mediaDbPath = FileUtils.getMediaDbPath(uri);
+            String mediaDbPath = FileUtils.getMediaDbPath(withScheme(uri));
             if (!mediaDbPath.equals(rawPath)) {
                 result = fromArgs(cr, SELECTION_PATH, new String[] { mediaDbPath });
             }

@@ -199,6 +199,7 @@ public class NfoParser {
         if (video == null)
             return null;
 
+        video = FileUtils.wholeAddress(video);
         NfoFile result = new NfoFile();
         result.videoFile = video;
 
@@ -209,7 +210,7 @@ public class NfoParser {
             return result;
 
         // check for our custom .arcnfo files first
-        Uri movieNfoFile = Uri.withAppendedPath(videoParent, videoNameNoExt + CUSTOM_NFO_EXTENSION);
+        Uri movieNfoFile = FileUtils.buildChildUri(videoParent, videoNameNoExt + CUSTOM_NFO_EXTENSION);
         if (fileOk(movieNfoFile)) {
             result.videoNfo = movieNfoFile;
             // a custom .archos.nfo episode resolves its show through the parsed show title,
@@ -217,14 +218,14 @@ public class NfoParser {
             result.showNfo = findShowNfo(videoParent);
         } else {
             // 1. there should be a "videoname.nfo" file
-            Uri nfoFile = Uri.withAppendedPath(videoParent, videoNameNoExt + NFO_EXTENSION);
+            Uri nfoFile = FileUtils.buildChildUri(videoParent, videoNameNoExt + NFO_EXTENSION);
             if (fileOk(nfoFile)) {
                 result.videoNfo = nfoFile;
                 // 2. there could be a tvshow.nfo file in this or the parent folder if it is a tv show
                 result.showNfo = findShowNfo(videoParent);
             } else {
                 // 3. single movies in directories could be represented by a movie.nfo file
-                movieNfoFile = Uri.withAppendedPath(videoParent, MOVIE_NFO);
+                movieNfoFile = FileUtils.buildChildUri(videoParent, MOVIE_NFO);
                 if (fileOk(movieNfoFile)) {
                     result.videoNfo = movieNfoFile;
                 }
@@ -236,12 +237,12 @@ public class NfoParser {
     /** Locates a tvshow.nfo in the given folder, falling back to its parent folder
      * ("Simpsons/Season 1/Ep1.avi" -> "Simpsons/tvshow.nfo"). Returns null if none. */
     private static Uri findShowNfo(Uri videoParent) {
-        Uri showNfoFile = Uri.withAppendedPath(videoParent, TV_SHOW_NFO);
+        Uri showNfoFile = FileUtils.buildChildUri(videoParent, TV_SHOW_NFO);
         if (fileOk(showNfoFile))
             return showNfoFile;
         Uri parentParent = FileUtils.getParentUrl(videoParent);
         if (parentParent != null) {
-            showNfoFile = Uri.withAppendedPath(parentParent, TV_SHOW_NFO);
+            showNfoFile = FileUtils.buildChildUri(parentParent, TV_SHOW_NFO);
             if (fileOk(showNfoFile))
                 return showNfoFile;
         }
@@ -369,13 +370,13 @@ public class NfoParser {
         if (!TextUtils.isEmpty(showTitleEncoded)) {
             String customName = showTitleEncoded + CUSTOM_SHOW_NFO_EXTENSION;
             ShowTags result = parseExistingShowCandidate(
-                    Uri.withAppendedPath(nfo.videoFolder, customName), nfo.videoFile, context,
+                    FileUtils.buildChildUri(nfo.videoFolder, customName), nfo.videoFile, context,
                     importContext, attempted);
             if (result != null) return result;
 
             Uri showFolder = FileUtils.getParentUrl(nfo.videoFolder);
             if (showFolder != null) {
-                result = parseExistingShowCandidate(Uri.withAppendedPath(showFolder, customName),
+                result = parseExistingShowCandidate(FileUtils.buildChildUri(showFolder, customName),
                         nfo.videoFile, context, importContext, attempted);
                 if (result != null) return result;
             }
@@ -388,14 +389,14 @@ public class NfoParser {
 
         // Retry standard paths by opening them directly. This intentionally does not trust fileOk():
         // the failing #1782 SMB trace found every episode NFO and local image but missed tvshow.nfo.
-        Uri sameFolder = Uri.withAppendedPath(nfo.videoFolder, TV_SHOW_NFO);
+        Uri sameFolder = FileUtils.buildChildUri(nfo.videoFolder, TV_SHOW_NFO);
         result = parseShowCandidate(sameFolder, nfo.videoFile, context, importContext, attempted,
                 false);
         if (result != null) return result;
 
         Uri showFolder = FileUtils.getParentUrl(nfo.videoFolder);
         if (showFolder != null) {
-            Uri parentFolder = Uri.withAppendedPath(showFolder, TV_SHOW_NFO);
+            Uri parentFolder = FileUtils.buildChildUri(showFolder, TV_SHOW_NFO);
             result = parseShowCandidate(parentFolder, nfo.videoFile, context, importContext,
                     attempted, false);
             if (result != null) return result;

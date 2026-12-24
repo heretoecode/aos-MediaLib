@@ -400,6 +400,7 @@ public class XmlDb implements Callback {
      * @return
      */
     public static List<MetaFile2> getListOfDBForUri(Uri videoFile){
+        videoFile = FileUtils.wholeAddress(videoFile);
         Uri toList = FileUtils.getParentUrl(videoFile);
         if(toList!=null){
            RawLister rl = RawListerFactoryWithUpnp.getRawListerForUrl(toList);
@@ -478,7 +479,7 @@ public class XmlDb implements Callback {
                 return null;
             }
             Uri parentUri = FileUtils.getParentUrl(fileUri);
-            Uri videoFileUri = Uri.withAppendedPath(parentUri, videoFile);
+            Uri videoFileUri = FileUtils.buildChildUri(parentUri, videoFile);
             VideoDbInfo info = null;
             if((info=sRemoteCache.get(videoFileUri))!=null){ //update resume
                 if(info.duration>0)
@@ -627,7 +628,7 @@ public class XmlDb implements Callback {
             return null;
         Uri parentUri = FileUtils.getParentUrl(xmlLocation);
         if(parentUri!=null && parentUri.getPath()!=null && !parentUri.getPath().isEmpty()){
-            Uri xml = Uri.withAppendedPath(parentUri, videoPath);
+            Uri xml = FileUtils.buildChildUri(parentUri, videoPath);
             return xml;
         }
         return null;
@@ -636,11 +637,12 @@ public class XmlDb implements Callback {
     private static Uri getXmlPath(VideoDbInfo videoFile) {
         if (videoFile == null)
             return null;
-        Uri parentUri = FileUtils.getParentUrl(videoFile.uri);
+        Uri address = FileUtils.wholeAddress(videoFile.uri);
+        Uri parentUri = FileUtils.getParentUrl(address);
         if(parentUri!=null && parentUri.getPath()!=null && !parentUri.getPath().isEmpty()){
             //calculating percent
             double percent = (float) videoFile.resume/(float)videoFile.duration * 100.0;
-            Uri xml = Uri.withAppendedPath(parentUri, "."+FileUtils.getName(videoFile.uri)+"."+((int)percent)+FILE_NAME);
+            Uri xml = FileUtils.buildChildUri(parentUri, "." + FileUtils.getName(address) + "." + (int) percent + FILE_NAME);
             if (log.isDebugEnabled()) log.debug("getXmlPath: videoFile.uri={}, decodedName=[{}], xmlUri={}", videoFile.uri, FileUtils.getName(videoFile.uri), xml);
             return xml;
         }
