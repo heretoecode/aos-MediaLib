@@ -791,6 +791,27 @@ public class VideoStoreImportService extends Service implements Handler.Callback
             LoaderUtils.notifyCategoryRowsIfReady(this);
     }
 
+    /**
+     * R434: a video that is gone leaves its still behind, for nobody ever looked. The old trigger that should have
+     * removed the file calls a function that Android 11 and later no longer let an app add, so it goes as well.
+     */
+    static void forgetStillsOfGoneVideos(SQLiteDatabase db)
+    {
+        String gone = " FROM videothumbnails WHERE video_id NOT IN (SELECT _id FROM files WHERE _id IS NOT NULL)";
+        db.beginTransaction();
+        try
+        {
+            db.execSQL("DROP TRIGGER IF EXISTS videothumbnails_cleanup");
+            db.execSQL("INSERT INTO delete_files(name) SELECT _data" + gone + " AND _data LIKE '%/app_image_thumbs/%'");
+            db.execSQL("DELETE" + gone);
+            db.setTransactionSuccessful();
+        }
+        finally
+        {
+            db.endTransaction();
+        }
+    }
+
     private void processDeleteFileAndVobCallback()
     {
         Cursor c = null;
@@ -809,6 +830,7 @@ public class VideoStoreImportService extends Service implements Handler.Callback
             db.execSQL("delete from writer where _id in (select _id from v_writer_deletable)");
             db.execSQL("delete from studio where _id in (select _id from v_studio_deletable)");
             db.execSQL("delete from genre where _id in (select _id from v_genre_deletable)");
+            forgetStillsOfGoneVideos(db);
         }
         catch (SQLException | IllegalStateException e)
         {
