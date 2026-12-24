@@ -54,8 +54,8 @@ public class UpnpFileEditor extends FileEditor {
     }
 
     @Override
-    public Boolean delete() throws Exception {
-        return null;
+    public boolean delete() throws Exception {
+        return false;
     }
 
     @Override

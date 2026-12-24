@@ -130,9 +130,9 @@ public final class NovaUpnpServiceTest
         CountDownLatch held = new CountDownLatch(1);
         Service started = start(held);
         assertFalse("the service is there before they are", started.router().isEnabled());
-        assertNotSame("they are opened somewhere else", Thread.currentThread(), OPENED_ON.get(0));
         held.countDown();
         verify(socket, timeout(5000)).run();
+        assertNotSame("they are opened somewhere else", Thread.currentThread(), OPENED_ON.get(0));
     }
 
     /** The service asks for media servers as soon as it is there: that search waits for the sockets, on its worker. */

@@ -403,7 +403,7 @@ public class NetworkAutoRefresh extends BroadcastReceiver implements DefaultLife
         List<Uri> result = new ArrayList<>();
         for (Uri root : roots)
         {
-            if (!ProviderDiscoveryGate.excludes(context, root) && !SavedConnectionRemoval.pending(context, root))
+            if (!SavedConnectionRemoval.pending(context, root))
                 result.add(root);
         }
         return result;

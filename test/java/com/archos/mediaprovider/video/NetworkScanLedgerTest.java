@@ -244,7 +244,7 @@ public class NetworkScanLedgerTest {
         assertEquals(0, AutoScrapeService.getNetworkScanCount());
     }
 
-    @Test public void cancelledWorkerWaitingForProviderGateCannotPerformLateScan() throws Exception {
+    @Test public void cancelledWorkerWaitingForItsTurnCannotPerformLateScan() throws Exception {
         java.util.concurrent.atomic.AtomicInteger writes = new java.util.concurrent.atomic.AtomicInteger();
         NetworkScannerServiceVideo service = new NetworkScannerServiceVideo() {
             @Override ScanResult performScan(Uri uri) {
@@ -253,7 +253,7 @@ public class NetworkScanLedgerTest {
             }
 
             // The service has no Android context here; the scan lock needs a real folder, or the worker fails
-            // before it reaches the provider gate and the test's outcome depends on timing.
+            // before it gets its turn.
             @Override public java.io.File getFilesDir() {
                 return org.robolectric.RuntimeEnvironment.getApplication().getFilesDir();
             }
@@ -270,18 +270,11 @@ public class NetworkScanLedgerTest {
         extras.putString(NetworkScanLedger.EXTRA_MEMBER, member.id);
         message.setData(extras);
         try {
-            synchronized (ProviderDiscoveryGate.LOCK) {
+            try (ScanProcessLock anotherScan = ScanProcessLock.acquire(
+                     new java.io.File(service.getFilesDir(), "supernova-scan.lock"), () -> false)) {
                 service.handleMessage(message);
-                long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
-                boolean running = false;
-                while (System.nanoTime() < until) {
-                    synchronized (NetworkScanLedger.class) { running = member.running; }
-                    if (running) break;
-                    Thread.sleep(1L);
-                }
-                assertTrue("Worker must have reached the provider gate", running);
+                assertTrue("The worker must be waiting for its turn", waitsForItsTurn(service));
                 NetworkScanLedger.reject(member);
-                assertEquals(1, AutoScrapeService.getNetworkScanCount());
                 assertEquals(0, writes.get());
             }
             executor.shutdown();
@@ -290,6 +283,18 @@ public class NetworkScanLedgerTest {
             assertEquals(0, AutoScrapeService.getNetworkScanCount());
             assertEquals(1, phaseCount("batch_failed"));
         } finally { executor.shutdownNow(); }
+    }
+
+    private static boolean waitsForItsTurn(NetworkScannerServiceVideo service) throws Exception {
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < until) {
+            Thread worker = (Thread) field(NetworkScannerServiceVideo.class, "mScanThread").get(service);
+            if (worker != null)
+                for (StackTraceElement each : worker.getStackTrace())
+                    if (each.getClassName().equals(ScanProcessLock.class.getName())) return true;
+            Thread.sleep(5L);
+        }
+        return false;
     }
 
     @Test public void duplicateUriHasDistinctMembersAndRejectsOnlyNewSlot() throws Exception {

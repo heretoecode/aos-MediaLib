@@ -1031,15 +1031,12 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
                      return false;
                  }))
         {
-            synchronized (ProviderDiscoveryGate.LOCK)
-            {
-                ScanIoScope.checkpoint();
-                ScanFailure.stage("traversal");
-                ScanResult result = performScan(what);
-                ScanIoScope.checkpoint();
-                scanResolved = result.resolved;
-                scanHadDbError = result.hadDbError;
-            }
+            ScanIoScope.checkpoint();
+            ScanFailure.stage("traversal");
+            ScanResult result = performScan(what);
+            ScanIoScope.checkpoint();
+            scanResolved = result.resolved;
+            scanHadDbError = result.hadDbError;
         }
         catch (java.io.IOException failure)
         {
@@ -1157,13 +1154,6 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
     ScanResult performScan(Uri what)
     {
         ScanIoScope.checkpoint();
-        if (ProviderDiscoveryGate.excludes(this, what))
-        {
-            // D6 (0.158.8): the provider's own connection (Put.io's API) finds this source's titles; WebDAV stays for
-            // playing and deleting. Nothing to scan here is not a failed scan.
-            log.info("performScan: provider_ownership, the source is found through its provider's API; skipped");
-            return new ScanResult(true, false);
-        }
         mFoundFiles = 0;
         sFilesFoundCount = 0;
         previewRemoved = -1;
@@ -1629,8 +1619,6 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
             ScanIoScope.checkpoint();
             if (directory != null && SupernovaLibraryPolicy.excluded(mService, directory.getUri()))
                 return false;
-            if (mService != null && directory != null && ProviderDiscoveryGate.excludes(mService, directory.getUri()))
-                return false;
             // Scanning rules (owner, 4 Dec): folders named as a ticked name are never read.
             if (mService != null && directory != null && ScanRules.skipsFolder(mService, directory.getName()))
                 return false;
@@ -1668,8 +1656,6 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
         {
             ScanIoScope.checkpoint();
             if (file != null && SupernovaLibraryPolicy.excluded(mService, file.getUri()))
-                return;
-            if (mService != null && file != null && ProviderDiscoveryGate.excludes(mService, file.getUri()))
                 return;
             mFoundFiles++;
             int fileType = getFileType(file);
@@ -1795,13 +1781,6 @@ public class NetworkScannerServiceVideo extends Service implements Handler.Callb
             ScanIoScope.checkpoint();
             if (log.isDebugEnabled())
                 log.debug("onStop");
-            // An ancestor scan must retain provider-owned descendants even when omitted by traversal.
-            if (mService != null)
-                for (PrescanItem item : mPrescanItemsMap.values())
-                {
-                    if (ProviderDiscoveryGate.excludes(mService, Uri.parse(item._data)))
-                        item.needsDelete = false;
-                }
             if (SupernovaLibraryPolicy.retainsRecords(mService))
             {
                 int markedMissing = 0;

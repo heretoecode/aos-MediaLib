@@ -25,7 +25,8 @@ import android.net.Uri;
     /* package */ static final Uri RAWQUERY =
     Uri.parse("content://" + VideoStore.AUTHORITY + "/rawquery");
 
-    /* package */ static final Uri FILES_IMPORT =
+    /** Public so that a deleted video of this device leaves the library at once, as one on a server does (0.161.1). */
+    public static final Uri FILES_IMPORT =
     Uri.parse("content://" + VideoStore.AUTHORITY + "/raw/" + VideoOpenHelper.FILES_IMPORT_TABLE_NAME);
     /* package */ static final Uri FILES =
     Uri.parse("content://" + VideoStore.AUTHORITY + "/raw/" + VideoOpenHelper.FILES_TABLE_NAME);
