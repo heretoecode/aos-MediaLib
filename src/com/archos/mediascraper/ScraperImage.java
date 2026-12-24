@@ -593,8 +593,10 @@ public class ScraperImage {
         // now download that file into the cache
         Uri imageSource = null;
         String testUrl = url != null ? url.toLowerCase(Locale.ROOT) : "";
+        // a picture beside the video is somebody's own: read, never taken away
+        boolean downloaded = testUrl.startsWith("http");
         // try to use anything not http(s) via MetaFile
-        if (!testUrl.startsWith("http")) {
+        if (!downloaded) {
             imageSource = Uri.parse(url);
         } else
         if (!fake) {
@@ -615,7 +617,7 @@ public class ScraperImage {
         if (log.isDebugEnabled()) log.debug("saveSizedImage: going through ImageScaler to convert {} -> {} went {}", imageSource.getPath(), targetName, saveOk);
         // delete cached download after successful save to avoid storing the image twice
         // (cache is only a temporary download buffer, all subsequent accesses use the saved storage file)
-        if (saveOk && "file".equals(imageSource.getScheme())) {
+        if (saveOk && downloaded) {
             File cachedFile = new File(imageSource.getPath());
             if (cachedFile.exists()) {
                 if (log.isDebugEnabled()) log.debug("saveSizedImage: deleting cached file {}", cachedFile.getPath());
