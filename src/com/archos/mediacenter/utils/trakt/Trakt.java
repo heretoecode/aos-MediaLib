@@ -1400,8 +1400,10 @@ public class Trakt {
         getAccessTokenFromPreferences(pref);
     }
 
+    /** Off until it is turned on: signing in alone never tells Trakt what is watched. */
     public static boolean isLiveScrobblingEnabled(SharedPreferences pref) {
-        return pref.getBoolean("supernova_integration_trakt",true)&&pref.getBoolean(KEY_TRAKT_LIVE_SCROBBLING, true);
+        return pref.getBoolean("supernova_integration_trakt", true)
+                && pref.getBoolean(KEY_TRAKT_LIVE_SCROBBLING, false);
     }
 
     public static int getFlagSyncPreference(SharedPreferences preferences) {

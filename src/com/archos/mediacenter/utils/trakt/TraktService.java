@@ -284,20 +284,20 @@ public class TraktService extends Service implements DefaultLifecycleObserver {
                         result = sync(flag);
                         // trakt_last_sync and sync status are written by handleSyncStatus() inside sync()
                     }
-                }
-                else if (action.equals(INTENT_ACTION_FORCE_PUSH)) {
-                    if (log.isDebugEnabled()) log.debug("INTENT_ACTION_FORCE_PUSH received");
-                    mForcePush = true;
-                    mForcePull = false;
-                    sync(FLAG_SYNC_NOW);
-                    mForcePush = false;
-                }
-                else if (action.equals(INTENT_ACTION_FORCE_PULL)) {
-                    if (log.isDebugEnabled()) log.debug("INTENT_ACTION_FORCE_PULL received");
-                    mForcePull = true;
-                    mForcePush = false;
-                    sync(FLAG_SYNC_NOW);
-                    mForcePull = false;
+                    else if (action.equals(INTENT_ACTION_FORCE_PUSH)) {
+                        if (log.isDebugEnabled()) log.debug("INTENT_ACTION_FORCE_PUSH received");
+                        mForcePush = true;
+                        mForcePull = false;
+                        result = sync(FLAG_SYNC_NOW);
+                        mForcePush = false;
+                    }
+                    else if (action.equals(INTENT_ACTION_FORCE_PULL)) {
+                        if (log.isDebugEnabled()) log.debug("INTENT_ACTION_FORCE_PULL received");
+                        mForcePull = true;
+                        mForcePush = false;
+                        result = sync(FLAG_SYNC_NOW);
+                        mForcePull = false;
+                    }
                 }
                 // action that can be run with a null mTrakt
                 if (action.equals(INTENT_ACTION_WIPE)) {
@@ -785,7 +785,15 @@ public class TraktService extends Service implements DefaultLifecycleObserver {
 
     private Trakt.Status uploadPlaybackWatches() {
         String account = Trakt.playbackAccount(mPreferences);
-        return uploadPlaybackWatches(getContentResolver(), mTrakt, account);
+        if (account == null || !sends()) return Status.SUCCESS;
+        Status marked = mForcePush ? MarkedForTrakt.queueMissing(getContentResolver(), mTrakt, account) : Status.SUCCESS;
+        if (marked == Status.SUCCESS) marked = MarkedForTrakt.send(getContentResolver(), mTrakt, account);
+        return marked == Status.SUCCESS ? uploadPlaybackWatches(getContentResolver(), mTrakt, account) : marked;
+    }
+
+    /** What is watched here goes to Trakt once that is switched on, or when it is sent by hand. */
+    private boolean sends() {
+        return mForcePush || Trakt.isLiveScrobblingEnabled(mPreferences);
     }
 
     static Status uploadPlaybackWatches(ContentResolver resolver, Trakt trakt, String account) {
@@ -1117,6 +1125,11 @@ public class TraktService extends Service implements DefaultLifecycleObserver {
         return Trakt.Status.SUCCESS;
     }
 
+    /** Sending by hand is for what Trakt missed, so it looks at everything, not only at what is new. */
+    private String sentUpTo() {
+        return String.valueOf(mForcePush ? 0 : Trakt.getLastTimeWatchedSync(mPreferences) + 1);
+    }
+
     private Trakt.Status syncMoviesToTrakt(String library, boolean toMark) {
         final ContentResolver cr = getContentResolver();
         final String action = Trakt.getAction(library, toMark);
@@ -1126,7 +1139,7 @@ public class TraktService extends Service implements DefaultLifecycleObserver {
                 MOVIE_ONLINE_ID_PROJECTION,
                 getVideoToMarkSelection(library, com.archos.mediascraper.BaseTags.MOVIE, toMark)
                         + " AND (Archos_lastTimePlayed > ? OR watch_revision > 0)",
-                new String[]{String.valueOf(Trakt.getLastTimeWatchedSync(mPreferences) + 1)},
+                new String[]{sentUpTo()},
                 null);
                 if (c != null) {
                     if (c.getCount() > 0) {
@@ -1198,7 +1211,7 @@ public class TraktService extends Service implements DefaultLifecycleObserver {
                 SHOW_ONLINE_ID_PROJECTION,
                 getVideoToMarkSelection(library, com.archos.mediascraper.BaseTags.TV_SHOW, toMark)
                         + " AND (Archos_lastTimePlayed > ? OR watch_revision > 0)",
-                new String[]{String.valueOf(Trakt.getLastTimeWatchedSync(mPreferences) + 1)},
+                new String[]{sentUpTo()},
                 VideoStore.Video.VideoColumns.SCRAPER_S_ONLINE_ID);
         if (c != null) {
             if (c.getCount() > 0) {
@@ -1477,7 +1490,9 @@ public class TraktService extends Service implements DefaultLifecycleObserver {
 
         String libraries[] = null;
 
-        if ((flag & FLAG_SYNC_TO_TRAKT_WATCHED) != 0 && (flag & FLAG_SYNC_TO_TRAKT_COLLECTION) != 0)
+        if (!sends()) {
+            if (log.isDebugEnabled()) log.debug("sync: scrobbling is off, nothing is sent");
+        } else if ((flag & FLAG_SYNC_TO_TRAKT_WATCHED) != 0 && (flag & FLAG_SYNC_TO_TRAKT_COLLECTION) != 0)
             libraries = Trakt.LIBRARIES;
         else
             libraries = new String[] {(flag & FLAG_SYNC_TO_TRAKT_COLLECTION) != 0 ?
